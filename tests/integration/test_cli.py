@@ -1,0 +1,77 @@
+"""Integration tests for the Pocket Cube CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pocket_cube.cli import main
+
+
+def test_cli_scramble_command(capsys: object) -> None:
+    exit_code = main(["scramble", "--length", "6", "--seed", "42"])
+    assert exit_code == 0
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert "Seed:     42" in captured.out
+    assert "Length:   6 QTM moves" in captured.out
+    assert "State:" in captured.out
+
+
+def test_cli_solve_bibfs_and_bfs(capsys: object) -> None:
+    for algo in ("bibfs", "bfs", "idastar"):
+        exit_code = main(
+            ["solve", "--scramble", "R U F'", "--algorithm", algo]
+        )
+        assert exit_code == 0
+        captured = capsys.readouterr()  # type: ignore[attr-defined]
+        assert "Status:          solved" in captured.out
+        assert "Verified:        PASSED" in captured.out
+        assert "Solution length: 3 QTM moves" in captured.out
+
+
+def test_cli_solve_invalid_scramble_returns_nonzero(capsys: object) -> None:
+    exit_code = main(["solve", "--scramble", "R X U"])
+    assert exit_code == 2
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert "Invalid scramble" in captured.err
+
+
+def test_cli_solve_limit_reached_returns_nonzero(capsys: object) -> None:
+    exit_code = main(
+        ["solve", "--scramble", "R U F' L", "--algorithm", "bfs", "--max-nodes", "1"]
+    )
+    assert exit_code == 1
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert "Status:          limit_reached" in captured.out
+
+
+def test_cli_benchmark_writes_json_and_csv(tmp_path: Path, capsys: object) -> None:
+    json_path = tmp_path / "bench.json"
+    exit_code = main(
+        [
+            "benchmark",
+            "--depths",
+            "2",
+            "3",
+            "--seed",
+            "42",
+            "--output",
+            str(json_path),
+        ]
+    )
+    assert exit_code == 0
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert "bfs" in captured.out
+    assert "bibfs" in captured.out
+
+    data = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(data) == 4  # 2 depths x 2 algorithms
+    assert all(row["verified"] is True for row in data)
+
+    csv_path = tmp_path / "bench.csv"
+    exit_code_csv = main(
+        ["benchmark", "--depths", "2", "--seed", "42", "--output", str(csv_path)]
+    )
+    assert exit_code_csv == 0
+    assert csv_path.exists()
+    assert "algorithm" in csv_path.read_text(encoding="utf-8")

@@ -1,0 +1,32 @@
+Metadata-Version: 2.4
+Name: pocket-cube-solver
+Version: 0.1.0
+Summary: Educational 2x2x2 Pocket Cube solver demonstrating BFS and Bidirectional BFS.
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Provides-Extra: dev
+Requires-Dist: pytest>=7.0; extra == "dev"
+
+# Pocket Cube Solver (2×2×2)
+
+An educational Python Data Structures and Algorithms (DSA) project that models a 2×2×2 Pocket Cube and solves scrambles using Breadth-First Search (BFS) and Bidirectional BFS under the Quarter-Turn Metric (QTM).
+
+## Status
+
+- **Milestone 1:** Project skeleton and test configuration
+- **Milestone 2:** 3D cube geometry, deterministic 24-sticker indexing, solved state, and basic validation
+
+## Setup
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+```
+
+## Running Tests
+
+```powershell
+pytest -v
+```
