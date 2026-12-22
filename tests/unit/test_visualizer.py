@@ -9,6 +9,7 @@ from pocket_cube.state import solved_state
 from pocket_cube.visualizer import (
     build_scene_quads,
     project_point,
+    resolve_camera_face,
     rotate_axis_angle,
     rotate_camera,
 )
@@ -44,3 +45,17 @@ def test_build_scene_quads_count_and_depth_sorting() -> None:
     depths = [q.avg_z for q in quads]
     assert depths == sorted(depths)
     assert all(len(q.points_2d) == 4 for q in quads)
+
+
+def test_resolve_camera_face_identity_and_rotated() -> None:
+    # Default-like front view (yaw=0, pitch=0)
+    for face in ("U", "D", "L", "R", "F", "B"):
+        assert resolve_camera_face(face, yaw=0.0, pitch=0.0) == face
+
+    # Orbit 180 degrees around Y: Back becomes Front, Left becomes Right
+    assert resolve_camera_face("F", yaw=math.pi, pitch=0.0) == "B"
+    assert resolve_camera_face("B", yaw=math.pi, pitch=0.0) == "F"
+    assert resolve_camera_face("R", yaw=math.pi, pitch=0.0) == "L"
+    assert resolve_camera_face("L", yaw=math.pi, pitch=0.0) == "R"
+    assert resolve_camera_face("U", yaw=math.pi, pitch=0.0) == "U"
+    assert resolve_camera_face("D", yaw=math.pi, pitch=0.0) == "D"

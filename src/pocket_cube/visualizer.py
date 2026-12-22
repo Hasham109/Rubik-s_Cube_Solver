@@ -182,6 +182,53 @@ def build_scene_quads(
     return quads
 
 
+_OPPOSITE_FACE: dict[str, str] = {
+    "U": "D",
+    "D": "U",
+    "L": "R",
+    "R": "L",
+    "F": "B",
+    "B": "F",
+}
+
+
+def resolve_camera_face(key_face: str, yaw: float, pitch: float) -> str:
+    """Map a user-pressed face (U/D/L/R/F/B) to the cube face matching the camera view.
+
+    Selects three mutually orthogonal axes in camera space:
+    - Front (F) = face pointing most toward the viewer (+z), Back (B) = opposite
+    - Right (R) = remaining face pointing most right (+x), Left (L) = opposite
+    - Up (U)    = remaining face pointing most up (+y), Down (D) = opposite
+    """
+    cam_normals = {
+        face: rotate_camera(
+            (float(n[0]), float(n[1]), float(n[2])), yaw=yaw, pitch=pitch
+        )
+        for face, n in FACE_NORMALS.items()
+    }
+
+    front = max(cam_normals, key=lambda f: cam_normals[f][2])
+    back = _OPPOSITE_FACE[front]
+
+    remaining = [f for f in cam_normals if f not in (front, back)]
+    right = max(remaining, key=lambda f: cam_normals[f][0])
+    left = _OPPOSITE_FACE[right]
+
+    remaining_ud = [f for f in remaining if f not in (right, left)]
+    up = max(remaining_ud, key=lambda f: cam_normals[f][1])
+    down = _OPPOSITE_FACE[up]
+
+    mapping = {
+        "F": front,
+        "B": back,
+        "R": right,
+        "L": left,
+        "U": up,
+        "D": down,
+    }
+    return mapping[key_face]
+
+
 def _solve_with_algorithm(state: CubeState, algorithm: str) -> SearchResult:
     if algorithm == "bfs":
         return bfs_solve(state, max_seconds=10.0)
@@ -223,6 +270,7 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
     solution_moves: list[Move] = []
     solution_index = 0
     auto_play = False
+    view_relative_keys = True
     status_text = "Solved. Drag mouse to orbit; press Space to scramble."
     last_scramble_text = "-"
     last_metrics_text = "-"
@@ -256,6 +304,10 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     running = False
                 elif event.key == pygame.K_v:
                     yaw, pitch = -0.62, 0.48
+                elif event.key == pygame.K_c:
+                    view_relative_keys = not view_relative_keys
+                    mode_name = "View-Relative" if view_relative_keys else "Fixed"
+                    status_text = f"Key mode: {mode_name}"
                 elif event.key in (pygame.K_BACKSPACE, pygame.K_0):
                     state = solved_state()
                     move_queue.clear()
@@ -315,7 +367,13 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                 elif event.key in face_key_map:
                     mods = pygame.key.get_mods()
                     cw = not bool(mods & pygame.KMOD_SHIFT)
-                    move_queue.append(Move(face_key_map[event.key], cw))
+                    pressed_face = face_key_map[event.key]
+                    target_face = (
+                        resolve_camera_face(pressed_face, yaw, pitch)
+                        if view_relative_keys
+                        else pressed_face
+                    )
+                    move_queue.append(Move(target_face, cw))
                     solution_moves.clear()
                     solution_index = 0
                     auto_play = False
@@ -375,6 +433,7 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             f"Scramble: {last_scramble_text}",
             f"Metrics:  {last_metrics_text}",
             f"Step:     {solution_index}/{len(solution_moves)}",
+            f"Keys:     {'View-Relative' if view_relative_keys else 'Fixed'} (C to toggle)",
             "",
             "Controls:",
             "  Mouse Drag   Orbit 3D cube",
@@ -389,9 +448,9 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             "  V            Reset camera angle",
         ]
         for line in info_lines:
-            col = TEXT_RGB if line.startswith(("Controls", "Scramble", "Metrics", "Step")) else MUTED_RGB
+            col = TEXT_RGB if line.startswith(("Controls", "Scramble", "Metrics", "Step", "Keys")) else MUTED_RGB
             screen.blit(small_font.render(line, True, col), (630, y_cursor))
-            y_cursor += 24
+            y_cursor += 22
 
         # Status bar at bottom of HUD
         screen.blit(
