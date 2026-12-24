@@ -9,15 +9,15 @@ The runtime solver uses **only the Python standard library** (`pytest` is used a
 ## Features
 
 - **Exact 3D Geometry Model:** 8 corner positions `(±1, ±1, ±1)` and 6 face normals deterministically generate 24 unique sticker slots.
+- **Physical Reachability Validation:** Checks not only 4-of-each-colour counts, but also valid 8 corner pieces, cyclic chirality, and the 2×2×2 corner-twist invariant ($\sum \text{twist} \equiv 0 \pmod 3$).
 - **Geometry-Derived Move Engine:** All 12 primitive quarter-turn permutations (`U, U', D, D', L, L', R, R', F, F', B, B'`) are generated via exact integer vector rotations—no unexplained hand-typed sticker tables.
-- **Immutable Cube States:** States are `tuple[str, ...]` of length 24, making them hashable for $O(1)$ average-case dictionary/set lookups.
-- **QTM Notation & Seeded Scrambles:** Parses `R`, `R'`, and expands half-turns (`U2` → `U U`) into two unit-cost quarter-turns; generates reproducible scrambles with `random.Random(seed)`.
-- **BFS & Bidirectional BFS Solvers:**
+- **QTM Notation, Human Step Guide & Seeded Scrambles:** Parses `R`, `R'`, expands half-turns (`U2` → `U U`), translates solutions into plain-English turn steps, and generates reproducible scrambles with `random.Random(seed)`.
+- **BFS, Bidirectional BFS & IDA\* Pattern Database Solvers:**
   - Ordinary BFS (`collections.deque`) as the correctness baseline.
-  - Bidirectional BFS (expanding the smaller frontier layer-by-layer) as the primary solver.
-  - Configurable `max_nodes` and `max_seconds` safety limits.
-  - Every returned solution is replayed and verified against the solved state.
-- **CLI & Benchmarking:** Generate scrambles, solve scrambles, and benchmark both algorithms on identical starting states with optional CSV/JSON export.
+  - Bidirectional BFS (supporting optional 24-orientation goals for physical cubes without fixed centers) as the primary solver.
+  - IDA\* with Pattern Database heuristics (corner orientations + 3-corner/4-corner PDBs) for low-memory optimal search.
+  - Configurable `max_nodes` and `max_seconds` safety limits, with replay verification for every returned solution.
+- **Time-Based Solve Scoring & Local Web UI:** Paint your real cube's stickers, verify physical solvability, follow step-by-step guided turns with a live solve timer, and track your time-based score, tier, Personal Best, and Ao5 on a persistent local scoreboard.
 
 ---
 
@@ -75,10 +75,16 @@ With resource limits:
 python -m pocket_cube.cli solve --scramble "R U F' L D'" --algorithm bibfs --max-nodes 50000 --max-seconds 5.0
 ```
 
-Optional Milestone 9 extension (`idastar` — Iterative Deepening A\* with admissible 3D corner Manhattan heuristic):
+Optional Milestone 9 extension (`idastar` — Iterative Deepening A\* with Pattern Database heuristic):
 
 ```powershell
-python -m pocket_cube.cli solve --scramble "R U F' L D'" --algorithm idastar
+python -m pocket_cube.cli solve --scramble "R U F' L D'" --algorithm idastar --guide
+```
+
+View your saved time-based solve scores:
+
+```powershell
+python -m pocket_cube.cli scores
 ```
 
 ### 3. Benchmark BFS vs. Bidirectional BFS

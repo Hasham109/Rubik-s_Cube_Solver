@@ -126,3 +126,47 @@ def invert_permutation(permutation: tuple[int, ...]) -> tuple[int, ...]:
     for source_index, destination_index in enumerate(permutation):
         inverse[destination_index] = source_index
     return tuple(inverse)
+
+
+def _build_corner_cyclic_indices() -> tuple[tuple[Vector3, tuple[int, int, int]], ...]:
+    """Return each corner position paired with its 3 sticker indices in right-handed order.
+
+    Index 0 is always the U/D (+y or -y) face sticker slot, and indices 1 and 2
+    follow counter-clockwise when viewing the corner from outside the cube.
+    """
+    corners: list[tuple[Vector3, tuple[int, int, int]]] = []
+    for pos in CORNER_POSITIONS:
+        px, py, pz = pos
+        u_norm: Vector3 = (0, py, 0)
+        x_norm: Vector3 = (px, 0, 0)
+        z_norm: Vector3 = (0, 0, pz)
+        if dot(cross(u_norm, x_norm), z_norm) > 0:
+            n0, n1, n2 = u_norm, x_norm, z_norm
+        else:
+            n0, n1, n2 = u_norm, z_norm, x_norm
+        corners.append(
+            (
+                pos,
+                (
+                    STICKER_INDEX[(pos, n0)],
+                    STICKER_INDEX[(pos, n1)],
+                    STICKER_INDEX[(pos, n2)],
+                ),
+            )
+        )
+    return tuple(corners)
+
+
+CORNER_CYCLIC_INDICES: tuple[tuple[Vector3, tuple[int, int, int]], ...] = (
+    _build_corner_cyclic_indices()
+)
+
+
+def generate_whole_cube_rotation(axis: Vector3) -> tuple[int, ...]:
+    """Generate a 24-sticker permutation for rotating the entire cube -90° around axis."""
+    permutation: list[int] = []
+    for position, sticker_normal in STICKER_SLOTS:
+        new_pos = rotate_minus_90(position, axis)
+        new_norm = rotate_minus_90(sticker_normal, axis)
+        permutation.append(STICKER_INDEX[(new_pos, new_norm)])
+    return tuple(permutation)

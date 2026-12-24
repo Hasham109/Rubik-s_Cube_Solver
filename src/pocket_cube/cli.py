@@ -12,7 +12,8 @@ from pathlib import Path
 from pocket_cube.constants import FACE_ORDER
 from pocket_cube.geometry import face_sticker_indices
 from pocket_cube.moves import apply_moves
-from pocket_cube.notation import format_moves, parse_scramble
+from pocket_cube.notation import describe_solution_steps, format_moves, parse_scramble
+from pocket_cube.scoring import DEFAULT_SCORES_PATH, load_scores, summarize_scores
 from pocket_cube.scramble import generate_scramble
 from pocket_cube.search import (
     SearchResult,
@@ -38,14 +39,26 @@ def _run_solver(
     start_state: CubeState,
     max_nodes: int | None,
     max_seconds: float | None,
+    any_orientation: bool = False,
 ) -> SearchResult:
     if algorithm == "bfs":
+        if any_orientation:
+            raise ValueError(
+                "--any-orientation is supported with Bidirectional BFS ('bibfs')."
+            )
         return bfs_solve(start_state, max_nodes=max_nodes, max_seconds=max_seconds)
     if algorithm == "bibfs":
         return bidirectional_bfs_solve(
-            start_state, max_nodes=max_nodes, max_seconds=max_seconds
+            start_state,
+            max_nodes=max_nodes,
+            max_seconds=max_seconds,
+            any_orientation=any_orientation,
         )
     if algorithm == "idastar":
+        if any_orientation:
+            raise ValueError(
+                "--any-orientation is supported with Bidirectional BFS ('bibfs')."
+            )
         return ida_star_solve(start_state, max_nodes=max_nodes, max_seconds=max_seconds)
     raise ValueError(
         f"Unsupported algorithm {algorithm!r}; expected 'bfs', 'bibfs', or 'idastar'."
@@ -76,12 +89,14 @@ def _handle_solve(args: argparse.Namespace) -> int:
 
     start_state = apply_moves(solved_state(), scramble_moves)
 
+    any_orientation = bool(getattr(args, "any_orientation", False))
     try:
         result = _run_solver(
             args.algorithm,
             start_state,
             max_nodes=args.max_nodes,
             max_seconds=args.max_seconds,
+            any_orientation=any_orientation,
         )
     except (TypeError, ValueError) as exc:
         print(f"Invalid search parameter: {exc}", file=sys.stderr)
@@ -102,11 +117,20 @@ def _handle_solve(args: argparse.Namespace) -> int:
 
     verified = False
     if result.solution is not None:
-        verified = verify_solution(start_state, result.solution)
+        verified = verify_solution(
+            start_state, result.solution, any_orientation=any_orientation
+        )
         solution_text = format_moves(result.solution) or "(empty)"
         print(f"Solution:        {solution_text}")
         print(f"Solution length: {result.solution_length} QTM moves")
         print(f"Verified:        {'PASSED' if verified else 'FAILED'}")
+        if getattr(args, "guide", False) and result.solution:
+            print("Step-by-step guide:")
+            for step in describe_solution_steps(result.solution):
+                print(
+                    f"  {step['step_number']}. {step['notation']} "
+                    f"[{step['face_name']} - {step['direction']}]: {step['instruction']}"
+                )
     else:
         print(f"Message:         {result.message}")
 
@@ -222,6 +246,32 @@ def _handle_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_scores(args: argparse.Namespace) -> int:
+    scores_path = Path(args.path)
+    records = load_scores(scores_path)
+    summary = summarize_scores(records)
+
+    print(f"Score file:   {scores_path}")
+    print(f"Total solves: {summary['total_solves']}")
+    if summary["total_solves"] == 0:
+        print("No solve scores recorded yet. Complete a timed solve in the Web UI!")
+        return 0
+
+    print(f"Best time:    {summary['best_time_seconds']:.2f} s")
+    print(f"Best score:   {summary['best_score']} pts")
+    print(f"Average time: {summary['average_time_seconds']:.2f} s")
+    if summary["ao5_seconds"] is not None:
+        print(f"Ao5 time:     {summary['ao5_seconds']:.2f} s")
+
+    print("\nRecent solves:")
+    for rec in reversed(records[-10:]):
+        print(
+            f"  {rec.elapsed_seconds:>6.2f} s | {rec.score:>5} pts ({rec.tier:<11}) "
+            f"| {rec.mode:<8} | {rec.scramble or '(custom)'}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -259,6 +309,16 @@ def build_parser() -> argparse.ArgumentParser:
     solve_parser.add_argument(
         "--max-seconds", type=float, default=None, help="Maximum search time in seconds."
     )
+    solve_parser.add_argument(
+        "--guide",
+        action="store_true",
+        help="Print beginner-friendly step-by-step turn instructions.",
+    )
+    solve_parser.add_argument(
+        "--any-orientation",
+        action="store_true",
+        help="Solve to any of the 24 valid cube orientations (bibfs only).",
+    )
     solve_parser.set_defaults(handler=_handle_solve)
 
     bench_parser = subparsers.add_parser(
@@ -290,6 +350,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional .csv or .json file path to save results.",
     )
     bench_parser.set_defaults(handler=_handle_benchmark)
+
+    scores_parser = subparsers.add_parser(
+        "scores", help="Show saved time-based solve scores and personal bests."
+    )
+    scores_parser.add_argument(
+        "--path",
+        type=str,
+        default=str(DEFAULT_SCORES_PATH),
+        help="Path to the scores JSON file.",
+    )
+    scores_parser.set_defaults(handler=_handle_scores)
 
     return parser
 

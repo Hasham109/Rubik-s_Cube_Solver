@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Pocket Cube Solver (2×2×2) | Local Web UI</title>
+  <title>Pocket Cube Solver (2×2×2) | Physical Cube Guide &amp; Scoreboard</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -33,6 +33,8 @@
       --ok-dark: #3fb950;
       --err-light: #cf222e;
       --err-dark: #f85149;
+      --warn-light: #9a6700;
+      --warn-dark: #d29922;
 
       --bg-page: var(--bg-page-light);
       --bg-surface: var(--bg-surface-light);
@@ -44,6 +46,7 @@
       --accent-text: var(--accent-text-light);
       --ok: var(--ok-light);
       --err: var(--err-light);
+      --warn: var(--warn-light);
     }
 
     @media (prefers-color-scheme: dark) {
@@ -58,6 +61,7 @@
         --accent-text: var(--accent-text-dark);
         --ok: var(--ok-dark);
         --err: var(--err-dark);
+        --warn: var(--warn-dark);
       }
     }
 
@@ -73,6 +77,7 @@
         --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
         --ok: light-dark(var(--ok-light), var(--ok-dark));
         --err: light-dark(var(--err-light), var(--err-dark));
+        --warn: light-dark(var(--warn-light), var(--warn-dark));
       }
     }
 
@@ -101,7 +106,7 @@
 
     header h1 {
       margin: 0;
-      font-size: 1.4rem;
+      font-size: 1.35rem;
     }
 
     header p {
@@ -111,12 +116,12 @@
     }
 
     main {
-      max-inline-size: 1120px;
+      max-inline-size: 1180px;
       margin-inline: auto;
       padding: 1.25rem;
       display: grid;
       gap: 1.25rem;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
     }
 
     .card {
@@ -135,6 +140,15 @@
       font-size: 1.1rem;
     }
 
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-block-end: 0.75rem;
+    }
+
     .status-pill {
       display: inline-block;
       padding: 0.2rem 0.65rem;
@@ -145,9 +159,59 @@
       background-color: var(--bg-muted);
     }
 
-    .status-pill.solved {
+    .status-pill.ok {
       color: var(--ok);
       border-color: var(--ok);
+    }
+
+    .status-pill.bad {
+      color: var(--err);
+      border-color: var(--err);
+    }
+
+    .hint-box {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      background-color: var(--bg-page);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.8rem;
+      margin-block-end: 0.75rem;
+    }
+
+    .palette-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+      margin-block-end: 0.75rem;
+    }
+
+    .swatch-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      min-block-size: 36px;
+      padding: 0.3rem 0.65rem;
+      border-radius: 6px;
+      border: 2px solid var(--border);
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+
+    .swatch-btn[aria-pressed="true"] {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .swatch-dot {
+      inline-size: 14px;
+      block-size: 14px;
+      border-radius: 3px;
+      border: 1px solid rgba(0, 0, 0, 0.35);
+      display: inline-block;
     }
 
     .cube-net {
@@ -156,7 +220,7 @@
       grid-template-rows: repeat(3, minmax(64px, 84px));
       gap: 0.5rem;
       justify-content: center;
-      margin-block: 1rem;
+      margin-block: 0.9rem;
     }
 
     .face-grid {
@@ -167,6 +231,12 @@
       padding: 4px;
       border-radius: 6px;
       background-color: #11161d;
+      border: 2px solid transparent;
+    }
+
+    .face-grid.active-face {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent);
     }
 
     .face-U { grid-column: 2; grid-row: 1; }
@@ -176,15 +246,18 @@
     .face-B { grid-column: 4; grid-row: 2; }
     .face-D { grid-column: 2; grid-row: 3; }
 
-    .sticker {
+    .sticker-btn {
       border-radius: 4px;
+      min-block-size: 26px;
+      min-inline-size: 26px;
+      padding: 0;
       display: grid;
       place-items: center;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 700;
       color: #111111;
-      border: 1px solid rgba(0, 0, 0, 0.28);
-      user-select: none;
+      border: 1px solid rgba(0, 0, 0, 0.3);
+      cursor: pointer;
     }
 
     .sticker-U { background-color: #ffffff; }
@@ -244,6 +317,17 @@
       border-color: var(--accent);
     }
 
+    button.good {
+      background-color: var(--ok);
+      color: #ffffff;
+      border-color: var(--ok);
+    }
+
+    button[aria-pressed="true"] {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
     button:disabled {
       opacity: 0.5;
       cursor: not-allowed;
@@ -256,9 +340,44 @@
       margin-block: 0.75rem;
     }
 
+    .step-card {
+      border: 2px solid var(--accent);
+      background-color: var(--bg-page);
+      border-radius: 8px;
+      padding: 0.85rem;
+      margin-block: 0.75rem;
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-block-end: 0.35rem;
+    }
+
+    .step-arrow {
+      display: inline-grid;
+      place-items: center;
+      inline-size: 44px;
+      block-size: 44px;
+      border-radius: 8px;
+      background-color: var(--accent);
+      color: var(--accent-text);
+      font-size: 1.35rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .timer-display {
+      font-size: 2rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+    }
+
     .metrics-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
       gap: 0.6rem;
       margin-block-start: 0.75rem;
     }
@@ -287,6 +406,20 @@
       font-weight: 600;
       margin-block-start: 0.5rem;
       min-block-size: 1.25rem;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-block-end: 0.75rem;
+      font-size: 0.9rem;
+    }
+
+    .check-row input {
+      min-block-size: auto;
+      inline-size: 18px;
+      block-size: 18px;
     }
 
     .table-wrapper {
@@ -351,19 +484,43 @@
 <body>
   <header>
     <h1>Pocket Cube Solver (2×2×2)</h1>
-    <p>Interactive local Web UI — Quarter-Turn Metric (QTM) with BFS, Bidirectional BFS, and IDA*</p>
+    <p>Paint your real cube or practice with a timer — step-by-step solving guidance, physical validation, and time-based scoring</p>
   </header>
 
   <main>
+    <!-- Column 1: Cube Input & Net -->
     <section class="card" aria-labelledby="cube-heading">
-      <div class="controls-row" style="justify-content: space-between; align-items: center;">
-        <h2 id="cube-heading" style="margin: 0;">Cube State (Unfolded Net)</h2>
-        <span id="solved-badge" class="status-pill solved" aria-live="polite">Solved</span>
+      <div class="row-between">
+        <h2 id="cube-heading" style="margin: 0;">1. Enter or Scramble Your Cube</h2>
+        <span id="solved-badge" class="status-pill ok" aria-live="polite">Solved (100%)</span>
       </div>
 
-      <div id="cube-net" class="cube-net" role="img" aria-label="2x2x2 cube unfolded sticker net"></div>
+      <div class="hint-box">
+        <strong>How to hold your real cube:</strong> Hold <strong>White</strong> on Top (U) and <strong>Green</strong> in Front (F).
+        Toggle <strong>Paint Stickers</strong> to click colours onto the net, or generate a scramble to practice.
+      </div>
 
-      <div class="move-pad" aria-label="Quarter-turn move controls">
+      <div class="controls-row">
+        <button type="button" id="paint-toggle-btn" aria-pressed="false">Paint Stickers: OFF</button>
+        <button type="button" id="reset-btn">Reset Solved</button>
+      </div>
+
+      <div id="palette-row" class="palette-row" role="group" aria-label="Sticker colour palette">
+        <button type="button" class="swatch-btn" data-colour="U" aria-pressed="true"><span class="swatch-dot sticker-U"></span>U White</button>
+        <button type="button" class="swatch-btn" data-colour="D" aria-pressed="false"><span class="swatch-dot sticker-D"></span>D Yellow</button>
+        <button type="button" class="swatch-btn" data-colour="L" aria-pressed="false"><span class="swatch-dot sticker-L"></span>L Orange</button>
+        <button type="button" class="swatch-btn" data-colour="R" aria-pressed="false"><span class="swatch-dot sticker-R"></span>R Red</button>
+        <button type="button" class="swatch-btn" data-colour="F" aria-pressed="false"><span class="swatch-dot sticker-F"></span>F Green</button>
+        <button type="button" class="swatch-btn" data-colour="B" aria-pressed="false"><span class="swatch-dot sticker-B"></span>B Blue</button>
+      </div>
+
+      <div id="cube-net" class="cube-net" role="group" aria-label="2x2x2 cube unfolded sticker net"></div>
+
+      <div id="validity-banner" class="hint-box" aria-live="polite">
+        Physical check: 24/24 stickers • 8/8 corners • Physically solvable
+      </div>
+
+      <div class="move-pad" aria-label="Manual quarter-turn move buttons">
         <button type="button" data-move="U">U</button>
         <button type="button" data-move="U'">U'</button>
         <button type="button" data-move="D">D</button>
@@ -380,55 +537,79 @@
 
       <div class="controls-row">
         <div class="field">
-          <label for="custom-moves">Apply Sequence (e.g. R U' F2)</label>
+          <label for="custom-moves">Apply Move Sequence (e.g. R U' F2)</label>
           <input id="custom-moves" type="text" placeholder="R U F' L2">
         </div>
         <button type="button" id="apply-seq-btn">Apply</button>
-        <button type="button" id="reset-btn">Reset Solved</button>
       </div>
     </section>
 
+    <!-- Column 2: Guided Solver & Time-Based Score -->
     <section class="card" aria-labelledby="solver-heading">
-      <h2 id="solver-heading">Scramble &amp; Solve</h2>
+      <h2 id="solver-heading">2. Guided Solution &amp; Solve Timer</h2>
 
       <div class="controls-row">
         <div class="field">
-          <label for="scramble-length">Scramble Length</label>
-          <input id="scramble-length" type="number" min="0" max="30" value="6">
+          <label for="scramble-length">Practice Scramble Length</label>
+          <input id="scramble-length" type="number" min="1" max="30" value="6">
         </div>
         <div class="field">
           <label for="scramble-seed">Seed (optional)</label>
           <input id="scramble-seed" type="number" value="42">
         </div>
-        <button type="button" id="scramble-btn">Generate Scramble</button>
+        <button type="button" id="scramble-btn">Scramble &amp; Start Timer</button>
       </div>
 
       <div class="controls-row">
         <div class="field">
-          <label for="algorithm-select">Search Algorithm</label>
+          <label for="algorithm-select">Solver Algorithm</label>
           <select id="algorithm-select">
             <option value="bibfs" selected>Bidirectional BFS (Primary)</option>
             <option value="bfs">Ordinary BFS (Baseline)</option>
-            <option value="idastar">IDA* (Admissible Heuristic)</option>
+            <option value="idastar">IDA* (Pattern DB Heuristic)</option>
           </select>
         </div>
-        <button type="button" id="solve-btn" class="primary">Solve Cube</button>
+        <button type="button" id="solve-btn" class="primary">Get Step-by-Step Solution</button>
       </div>
 
-      <div class="controls-row">
-        <button type="button" id="play-btn" disabled>Play Solution</button>
-        <button type="button" id="step-btn" disabled>Step Next</button>
+      <label class="check-row" for="any-orientation">
+        <input id="any-orientation" type="checkbox" checked>
+        <span>Allow any solved orientation (recommended for real 2×2×2 cubes with Bi-BFS)</span>
+      </label>
+
+      <div id="step-guide" class="step-card" aria-live="polite">
+        <div class="step-header">
+          <div id="step-arrow" class="step-arrow">-</div>
+          <div>
+            <strong id="step-title">No active solution yet</strong>
+            <div id="step-desc" style="color: var(--text-muted); font-size: 0.9rem;">
+              Enter your scrambled cube or generate a scramble, then click "Get Step-by-Step Solution".
+            </div>
+          </div>
+        </div>
+        <div class="controls-row" style="margin-block-start: 0.65rem; margin-block-end: 0;">
+          <button type="button" id="step-btn" class="good" disabled>Done — Next Step</button>
+          <button type="button" id="play-btn" disabled>Auto Play</button>
+        </div>
+      </div>
+
+      <div class="row-between" style="margin-block-start: 0.9rem; padding: 0.7rem; border: 1px solid var(--border); border-radius: 8px;">
+        <div>
+          <span class="metric-label">User Solve Timer</span>
+          <div id="timer-display" class="timer-display">0.00 s</div>
+        </div>
+        <div class="controls-row" style="margin: 0;">
+          <button type="button" id="timer-start-btn">Start</button>
+          <button type="button" id="timer-finish-btn" class="good" disabled>I Solved It! Save Score</button>
+          <button type="button" id="timer-reset-btn">Reset</button>
+        </div>
       </div>
 
       <div id="live-status" class="error-banner" aria-live="polite"></div>
 
       <div class="metrics-grid" aria-live="polite">
         <div class="metric-box">
-          <span class="metric-label">Scramble</span>
-          <span id="out-scramble" class="metric-value">-</span>
-        </div>
-        <div class="metric-box">
-          <span class="metric-label">Solution (QTM)</span>
+          <span class="metric-label">Full Solution (QTM)</span>
           <span id="out-solution" class="metric-value">-</span>
         </div>
         <div class="metric-box">
@@ -436,29 +617,76 @@
           <span id="out-verified" class="metric-value">-</span>
         </div>
         <div class="metric-box">
-          <span class="metric-label">Time (s)</span>
+          <span class="metric-label">Solver Time (s)</span>
           <span id="out-time" class="metric-value">-</span>
         </div>
         <div class="metric-box">
-          <span class="metric-label">Expanded Nodes</span>
-          <span id="out-expanded" class="metric-value">-</span>
-        </div>
-        <div class="metric-box">
-          <span class="metric-label">Visited States</span>
-          <span id="out-visited" class="metric-value">-</span>
+          <span class="metric-label">Latest User Score</span>
+          <span id="out-score" class="metric-value">-</span>
         </div>
       </div>
     </section>
 
+    <!-- Full-width: Time-Based Scoreboard -->
+    <section class="card card-full" aria-labelledby="score-heading">
+      <div class="row-between">
+        <h2 id="score-heading" style="margin: 0;">3. Solve Time Scoreboard</h2>
+        <button type="button" id="clear-scores-btn">Clear Score History</button>
+      </div>
+
+      <div class="metrics-grid" style="margin-block-start: 0; margin-block-end: 0.75rem;">
+        <div class="metric-box">
+          <span class="metric-label">Total Solves</span>
+          <span id="sum-total" class="metric-value">0</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-label">Best Time</span>
+          <span id="sum-best-time" class="metric-value">-</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-label">Best Score</span>
+          <span id="sum-best-score" class="metric-value">-</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-label">Average Time</span>
+          <span id="sum-avg-time" class="metric-value">-</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-label">Ao5 (WCA Avg of 5)</span>
+          <span id="sum-ao5" class="metric-value">-</span>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="score-table-caption" class="table-wrapper">
+        <table>
+          <caption id="score-table-caption">Saved user solves scored by solve time (score = round(10000 / (1 + seconds / 10)))</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time (s)</th>
+              <th scope="col">Score</th>
+              <th scope="col">Tier</th>
+              <th scope="col">Mode</th>
+              <th scope="col">Solution QTM</th>
+              <th scope="col">Scramble</th>
+            </tr>
+          </thead>
+          <tbody id="score-body">
+            <tr><td colspan="6">Complete a guided solve or manual practice solve to record your score!</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Full-width: DSA Algorithm Benchmark -->
     <section class="card card-full" aria-labelledby="bench-heading">
-      <div class="controls-row" style="justify-content: space-between; align-items: center;">
-        <h2 id="bench-heading" style="margin: 0;">Algorithm Benchmark</h2>
+      <div class="row-between">
+        <h2 id="bench-heading" style="margin: 0;">4. DSA Algorithm Benchmark</h2>
         <button type="button" id="bench-btn" class="primary">Run Benchmark (Depths 3, 4, 5)</button>
       </div>
 
       <div tabindex="0" role="region" aria-labelledby="bench-table-caption" class="table-wrapper">
         <table>
-          <caption id="bench-table-caption">Identical seeded scrambles compared under QTM</caption>
+          <caption id="bench-table-caption">Identical seeded scrambles compared across BFS, Bidirectional BFS, and IDA*</caption>
           <thead>
             <tr>
               <th scope="col">Depth</th>
@@ -484,16 +712,46 @@
 
   <script>
     const FACES = ["U", "L", "F", "R", "B", "D"];
+    const COLOUR_NAMES = {
+      U: "White", D: "Yellow", L: "Orange", R: "Red", F: "Green", B: "Blue",
+    };
+
     let netIndices = null;
     let currentState = null;
-    let solutionQueue = [];
+    let paintMode = false;
+    let selectedColour = "U";
+    let guidedSteps = [];
+    let currentStepIdx = 0;
     let playbackTimer = null;
+
+    let lastScrambleText = "";
+    let lastScrambleLen = 0;
+    let lastSolutionLen = null;
+    let activeSolveMode = "practice";
+
+    // Stopwatch state
+    let timerRunning = false;
+    let timerStartMs = 0;
+    let elapsedBeforeMs = 0;
+    let timerRafId = null;
 
     const netEl = document.getElementById("cube-net");
     const solvedBadge = document.getElementById("solved-badge");
+    const validityBanner = document.getElementById("validity-banner");
     const liveStatus = document.getElementById("live-status");
+    const paintToggleBtn = document.getElementById("paint-toggle-btn");
     const playBtn = document.getElementById("play-btn");
     const stepBtn = document.getElementById("step-btn");
+    const timerDisplay = document.getElementById("timer-display");
+    const timerStartBtn = document.getElementById("timer-start-btn");
+    const timerFinishBtn = document.getElementById("timer-finish-btn");
+
+    async function apiGet(path) {
+      const res = await fetch(path);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
 
     async function apiPost(path, body) {
       const res = await fetch(path, {
@@ -502,105 +760,338 @@
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Request failed");
-      }
+      if (!res.ok) throw new Error(data.error || "Request failed");
       return data;
+    }
+
+    function getCurrentElapsedSec() {
+      const totalMs = elapsedBeforeMs + (timerRunning ? (performance.now() - timerStartMs) : 0);
+      return Math.max(0, totalMs / 1000.0);
+    }
+
+    function updateTimerUi() {
+      timerDisplay.textContent = `${getCurrentElapsedSec().toFixed(2)} s`;
+      if (timerRunning) {
+        timerRafId = requestAnimationFrame(updateTimerUi);
+      }
+    }
+
+    function startTimer(resetFirst = false) {
+      if (resetFirst) {
+        elapsedBeforeMs = 0;
+      }
+      if (!timerRunning) {
+        timerStartMs = performance.now();
+        timerRunning = true;
+        timerStartBtn.textContent = "Pause";
+        timerFinishBtn.disabled = false;
+        updateTimerUi();
+      }
+    }
+
+    function pauseTimer() {
+      if (timerRunning) {
+        elapsedBeforeMs += performance.now() - timerStartMs;
+        timerRunning = false;
+        if (timerRafId !== null) cancelAnimationFrame(timerRafId);
+        timerStartBtn.textContent = "Resume";
+        updateTimerUi();
+      }
+    }
+
+    function resetTimer() {
+      timerRunning = false;
+      elapsedBeforeMs = 0;
+      if (timerRafId !== null) cancelAnimationFrame(timerRafId);
+      timerStartBtn.textContent = "Start";
+      timerFinishBtn.disabled = true;
+      updateTimerUi();
+    }
+
+    async function saveCurrentSolveScore(modeOverride = null) {
+      const elapsed = getCurrentElapsedSec();
+      pauseTimer();
+      timerFinishBtn.disabled = true;
+      try {
+        const data = await apiPost("/api/scores", {
+          elapsed_seconds: elapsed,
+          mode: modeOverride || activeSolveMode,
+          scramble_length: lastScrambleLen,
+          solution_length: lastSolutionLen,
+          scramble: lastScrambleText,
+        });
+        document.getElementById("out-score").textContent =
+          `${data.record.score} pts (${data.record.tier})`;
+        renderScoreboard(data);
+      } catch (err) {
+        liveStatus.textContent = err.message;
+      }
+    }
+
+    function renderScoreboard(data) {
+      const summary = data.summary;
+      document.getElementById("sum-total").textContent = String(summary.total_solves);
+      document.getElementById("sum-best-time").textContent =
+        summary.best_time_seconds !== null ? `${summary.best_time_seconds.toFixed(2)} s` : "-";
+      document.getElementById("sum-best-score").textContent =
+        summary.best_score !== null ? `${summary.best_score} pts` : "-";
+      document.getElementById("sum-avg-time").textContent =
+        summary.average_time_seconds !== null ? `${summary.average_time_seconds.toFixed(2)} s` : "-";
+      document.getElementById("sum-ao5").textContent =
+        summary.ao5_seconds !== null ? `${summary.ao5_seconds.toFixed(2)} s` : "-";
+
+      const tbody = document.getElementById("score-body");
+      if (!data.records || data.records.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6">Complete a guided solve or manual practice solve to record your score!</td></tr>';
+        return;
+      }
+      tbody.innerHTML = "";
+      for (const rec of data.records.slice(0, 20)) {
+        const tr = document.createElement("tr");
+        const cells = [
+          ["Time (s)", rec.elapsed_seconds.toFixed(2)],
+          ["Score", `${rec.score} pts`],
+          ["Tier", rec.tier],
+          ["Mode", rec.mode],
+          ["Solution QTM", rec.solution_length ?? "-"],
+          ["Scramble", rec.scramble || "(custom)"],
+        ];
+        for (const [label, val] of cells) {
+          const td = document.createElement("td");
+          td.dataset.label = label;
+          td.textContent = String(val);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
     }
 
     function stopPlayback() {
       if (playbackTimer !== null) {
         clearInterval(playbackTimer);
         playbackTimer = null;
+        playBtn.textContent = "Auto Play";
       }
     }
 
-    function updatePlaybackButtons() {
-      const hasMoves = solutionQueue.length > 0;
-      playBtn.disabled = !hasMoves;
-      stepBtn.disabled = !hasMoves;
+    function arrowForDirection(direction) {
+      if (direction.includes("180")) return "180°";
+      if (direction.includes("Counter")) return "↺";
+      return "↻";
     }
 
-    function renderCube(state, isSolved) {
+    function updateStepGuideUi() {
+      const arrowEl = document.getElementById("step-arrow");
+      const titleEl = document.getElementById("step-title");
+      const descEl = document.getElementById("step-desc");
+
+      if (guidedSteps.length === 0) {
+        arrowEl.textContent = "-";
+        titleEl.textContent = "No active solution yet";
+        descEl.textContent =
+          'Paint your cube or generate a scramble, then click "Get Step-by-Step Solution".';
+        stepBtn.disabled = true;
+        playBtn.disabled = true;
+        return;
+      }
+
+      if (currentStepIdx >= guidedSteps.length) {
+        arrowEl.textContent = "✓";
+        titleEl.textContent = "All steps complete — Cube Solved!";
+        descEl.textContent = "Compare your physical cube with the solved net on the left.";
+        stepBtn.disabled = true;
+        playBtn.disabled = true;
+        return;
+      }
+
+      const step = guidedSteps[currentStepIdx];
+      arrowEl.textContent = arrowForDirection(step.direction);
+      titleEl.textContent =
+        `Step ${step.step_number} of ${guidedSteps.length}: ${step.notation} (${step.face_name} — ${step.direction})`;
+      descEl.textContent = step.instruction;
+      stepBtn.disabled = false;
+      playBtn.disabled = false;
+    }
+
+    function updateValidityUi(analysis, isSolvedFlag) {
+      if (!analysis) return;
+      solvedBadge.textContent = isSolvedFlag
+        ? "Solved (100%)"
+        : `${analysis.progress_percent}% Solved`;
+      solvedBadge.classList.toggle("ok", isSolvedFlag);
+      solvedBadge.classList.toggle("bad", !analysis.is_physically_solvable);
+
+      if (analysis.is_physically_solvable) {
+        validityBanner.style.color = "var(--ok)";
+        validityBanner.textContent =
+          `Physical check OK: ${analysis.solved_stickers}/24 stickers • ${analysis.correct_corners}/8 corners aligned`;
+      } else {
+        validityBanner.style.color = "var(--err)";
+        validityBanner.textContent = `Not solvable yet: ${analysis.error_message}`;
+      }
+    }
+
+    function renderCube(state, isSolvedFlag, analysis) {
       currentState = state;
-      solvedBadge.textContent = isSolved ? "Solved" : "Scrambled";
-      solvedBadge.classList.toggle("solved", isSolved);
+      updateValidityUi(analysis, isSolvedFlag);
 
       if (!netIndices) return;
+      const activeFace =
+        guidedSteps.length > 0 && currentStepIdx < guidedSteps.length
+          ? guidedSteps[currentStepIdx].face
+          : null;
+
       netEl.innerHTML = "";
       for (const face of FACES) {
         const faceDiv = document.createElement("div");
-        faceDiv.className = `face-grid face-${face}`;
-        for (const idx of netIndices[face]) {
+        faceDiv.className = `face-grid face-${face}` + (face === activeFace ? " active-face" : "");
+        netIndices[face].forEach((idx, slotPos) => {
           const colour = state[idx];
-          const sticker = document.createElement("div");
-          sticker.className = `sticker sticker-${colour}`;
-          sticker.textContent = colour;
-          faceDiv.appendChild(sticker);
-        }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `sticker-btn sticker-${colour}`;
+          btn.textContent = colour;
+          btn.setAttribute(
+            "aria-label",
+            `${face} face slot ${slotPos + 1}: ${COLOUR_NAMES[colour] || colour}`
+          );
+          btn.addEventListener("click", () => handleStickerClick(idx));
+          faceDiv.appendChild(btn);
+        });
         netEl.appendChild(faceDiv);
       }
     }
 
-    async function applyMovesText(movesText) {
+    async function handleStickerClick(stickerIndex) {
+      if (!paintMode) {
+        liveStatus.textContent = 'Turn on "Paint Stickers" to edit individual sticker colours.';
+        return;
+      }
+      liveStatus.textContent = "";
+      stopPlayback();
+      guidedSteps = [];
+      currentStepIdx = 0;
+      updateStepGuideUi();
+
+      const updated = [...currentState];
+      updated[stickerIndex] = selectedColour;
       try {
-        liveStatus.textContent = "";
-        const data = await apiPost("/api/apply", { state: currentState, moves: movesText });
-        renderCube(data.state, data.is_solved);
+        const anyOrient = document.getElementById("any-orientation").checked;
+        const data = await apiPost("/api/analyze", {
+          state: updated,
+          any_orientation: anyOrient,
+        });
+        renderCube(data.state, data.is_solved, data.analysis);
       } catch (err) {
         liveStatus.textContent = err.message;
       }
     }
 
-    async function init() {
-      const res = await fetch("/api/layout");
-      const data = await res.json();
-      netIndices = data.net_indices;
-      renderCube(data.solved_state, data.is_solved);
+    async function applyMovesText(movesText, checkPracticeSolved = true) {
+      try {
+        liveStatus.textContent = "";
+        const anyOrient = document.getElementById("any-orientation").checked;
+        const data = await apiPost("/api/apply", {
+          state: currentState,
+          moves: movesText,
+          any_orientation: anyOrient,
+        });
+        renderCube(data.state, data.is_solved, data.analysis);
+        if (checkPracticeSolved && data.is_solved && timerRunning && activeSolveMode === "practice") {
+          await saveCurrentSolveScore("practice");
+        }
+        return data;
+      } catch (err) {
+        liveStatus.textContent = err.message;
+        return null;
+      }
     }
+
+    async function init() {
+      const [layoutData, scoreData] = await Promise.all([
+        apiGet("/api/layout"),
+        apiGet("/api/scores"),
+      ]);
+      netIndices = layoutData.net_indices;
+      renderCube(layoutData.solved_state, layoutData.is_solved, layoutData.analysis);
+      renderScoreboard(scoreData);
+      updateStepGuideUi();
+    }
+
+    paintToggleBtn.addEventListener("click", () => {
+      paintMode = !paintMode;
+      paintToggleBtn.setAttribute("aria-pressed", String(paintMode));
+      paintToggleBtn.textContent = paintMode ? "Paint Stickers: ON" : "Paint Stickers: OFF";
+      liveStatus.textContent = "";
+    });
+
+    document.querySelectorAll("[data-colour]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedColour = btn.dataset.colour;
+        document.querySelectorAll("[data-colour]").forEach((other) => {
+          other.setAttribute("aria-pressed", String(other === btn));
+        });
+        if (!paintMode) {
+          paintToggleBtn.click();
+        }
+      });
+    });
 
     document.querySelectorAll("[data-move]").forEach((btn) => {
       btn.addEventListener("click", () => {
         stopPlayback();
-        solutionQueue = [];
-        updatePlaybackButtons();
-        applyMovesText(btn.dataset.move);
+        guidedSteps = [];
+        currentStepIdx = 0;
+        updateStepGuideUi();
+        applyMovesText(btn.dataset.move, true);
       });
     });
 
     document.getElementById("apply-seq-btn").addEventListener("click", () => {
       stopPlayback();
-      solutionQueue = [];
-      updatePlaybackButtons();
-      applyMovesText(document.getElementById("custom-moves").value);
+      guidedSteps = [];
+      currentStepIdx = 0;
+      updateStepGuideUi();
+      applyMovesText(document.getElementById("custom-moves").value, true);
     });
 
     document.getElementById("reset-btn").addEventListener("click", async () => {
       stopPlayback();
-      solutionQueue = [];
-      updatePlaybackButtons();
+      resetTimer();
+      guidedSteps = [];
+      currentStepIdx = 0;
+      lastScrambleText = "";
+      lastScrambleLen = 0;
+      lastSolutionLen = null;
+      updateStepGuideUi();
       liveStatus.textContent = "";
       const data = await apiPost("/api/apply", { state: null, moves: "" });
-      renderCube(data.state, data.is_solved);
-      document.getElementById("out-scramble").textContent = "-";
+      renderCube(data.state, data.is_solved, data.analysis);
       document.getElementById("out-solution").textContent = "-";
       document.getElementById("out-verified").textContent = "-";
+      document.getElementById("out-time").textContent = "-";
+      document.getElementById("out-score").textContent = "-";
     });
 
     document.getElementById("scramble-btn").addEventListener("click", async () => {
       stopPlayback();
-      solutionQueue = [];
-      updatePlaybackButtons();
+      guidedSteps = [];
+      currentStepIdx = 0;
+      updateStepGuideUi();
       liveStatus.textContent = "";
       try {
         const length = Number(document.getElementById("scramble-length").value);
         const seedRaw = document.getElementById("scramble-seed").value;
         const seed = seedRaw === "" ? null : Number(seedRaw);
         const data = await apiPost("/api/scramble", { length, seed });
-        renderCube(data.state, data.is_solved);
-        document.getElementById("out-scramble").textContent = data.scramble || "(empty)";
+        lastScrambleText = data.scramble;
+        lastScrambleLen = data.moves.length;
+        lastSolutionLen = null;
+        activeSolveMode = "practice";
+        renderCube(data.state, data.is_solved, data.analysis);
         document.getElementById("out-solution").textContent = "-";
         document.getElementById("out-verified").textContent = "-";
+        startTimer(true);
       } catch (err) {
         liveStatus.textContent = err.message;
       }
@@ -611,11 +1102,16 @@
       liveStatus.textContent = "";
       try {
         const algorithm = document.getElementById("algorithm-select").value;
+        const anyOrient = document.getElementById("any-orientation").checked;
+        const useAnyOrient = anyOrient && algorithm === "bibfs";
+
         const data = await apiPost("/api/solve", {
           state: currentState,
           algorithm,
+          any_orientation: useAnyOrient,
           max_seconds: 10.0,
         });
+
         document.getElementById("out-solution").textContent =
           data.solution === "" ? "(already solved)" : (data.solution || data.message);
         document.getElementById("out-verified").textContent =
@@ -623,41 +1119,72 @@
             ? `${data.solution_length} moves (${data.verified ? "PASSED" : "FAILED"})`
             : data.status;
         document.getElementById("out-time").textContent = data.elapsed_seconds.toFixed(6);
-        document.getElementById("out-expanded").textContent = String(data.expanded_nodes);
-        document.getElementById("out-visited").textContent = String(data.visited_states);
 
-        solutionQueue = data.solution_moves ? [...data.solution_moves] : [];
-        updatePlaybackButtons();
+        guidedSteps = data.steps || [];
+        currentStepIdx = 0;
+        lastSolutionLen = data.solution_length;
+        activeSolveMode = "guided";
+
+        if (guidedSteps.length > 0) {
+          startTimer(true);
+        }
+        updateStepGuideUi();
+        renderCube(currentState, data.status === "already_solved", await apiPost("/api/analyze", {
+          state: currentState,
+          any_orientation: useAnyOrient,
+        }).then((r) => r.analysis));
       } catch (err) {
         liveStatus.textContent = err.message;
       }
     });
 
-    async function stepNextMove() {
-      if (solutionQueue.length === 0) {
+    async function advanceGuidedStep() {
+      if (currentStepIdx >= guidedSteps.length) {
         stopPlayback();
-        updatePlaybackButtons();
         return;
       }
-      const nextMove = solutionQueue.shift();
-      updatePlaybackButtons();
-      await applyMovesText(nextMove);
-      if (solutionQueue.length === 0) {
+      const step = guidedSteps[currentStepIdx];
+      currentStepIdx += 1;
+      const result = await applyMovesText(step.qtm_moves.join(" "), false);
+      updateStepGuideUi();
+      if (currentStepIdx >= guidedSteps.length) {
         stopPlayback();
+        if (result && result.is_solved && timerRunning) {
+          await saveCurrentSolveScore("guided");
+        }
       }
     }
 
-    stepBtn.addEventListener("click", stepNextMove);
+    stepBtn.addEventListener("click", advanceGuidedStep);
 
     playBtn.addEventListener("click", () => {
       if (playbackTimer !== null) {
         stopPlayback();
         return;
       }
+      playBtn.textContent = "Pause";
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const intervalMs = reducedMotion ? 150 : 450;
-      stepNextMove();
-      playbackTimer = setInterval(stepNextMove, intervalMs);
+      const intervalMs = reducedMotion ? 200 : 650;
+      advanceGuidedStep();
+      if (currentStepIdx < guidedSteps.length) {
+        playbackTimer = setInterval(advanceGuidedStep, intervalMs);
+      }
+    });
+
+    timerStartBtn.addEventListener("click", () => {
+      if (timerRunning) {
+        pauseTimer();
+      } else {
+        startTimer(false);
+      }
+    });
+
+    timerFinishBtn.addEventListener("click", () => saveCurrentSolveScore());
+    timerResetBtn.addEventListener("click", resetTimer);
+
+    document.getElementById("clear-scores-btn").addEventListener("click", async () => {
+      const data = await apiPost("/api/scores/clear", {});
+      renderScoreboard(data);
     });
 
     document.getElementById("bench-btn").addEventListener("click", async () => {

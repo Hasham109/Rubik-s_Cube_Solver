@@ -11,8 +11,13 @@ from pocket_cube.search.result import (
     validate_search_limits,
     verify_solution,
 )
-from pocket_cube.state import CubeState, solved_state
-from pocket_cube.validation import validate_state
+from pocket_cube.state import (
+    CubeState,
+    is_solved_any_orientation,
+    solved_orientations,
+    solved_state,
+)
+from pocket_cube.validation import validate_reachable_state, validate_state
 
 
 def _reconstruct_joined_path(
@@ -49,20 +54,32 @@ def bidirectional_bfs_solve(
     start_state: CubeState,
     max_nodes: int | None = None,
     max_seconds: float | None = None,
+    any_orientation: bool = False,
 ) -> SearchResult:
     """Solve a 2x2x2 cube state using Bidirectional BFS.
 
     Expands one complete BFS layer at a time from whichever frontier is smaller
-    (forward from ``start_state`` or backward from ``solved_state()``) and stops
+    (forward from ``start_state`` or backward from solved goal state(s)) and stops
     at the first intersection, guaranteeing a shortest QTM solution.
+
+    When ``any_orientation`` is True, any of the 24 whole-cube solved orientations
+    is accepted as the goal (useful for physical 2x2x2 cubes without fixed centers).
     """
-    validate_state(start_state)
+    if any_orientation:
+        validate_reachable_state(start_state)
+    else:
+        validate_state(start_state)
     validate_search_limits(max_nodes, max_seconds)
 
     start_time = time.perf_counter()
-    goal = solved_state()
+    goals = solved_orientations() if any_orientation else (solved_state(),)
+    already_solved = (
+        is_solved_any_orientation(start_state)
+        if any_orientation
+        else start_state == goals[0]
+    )
 
-    if start_state == goal:
+    if already_solved:
         return SearchResult(
             algorithm="bidirectional_bfs",
             status="already_solved",
@@ -74,18 +91,20 @@ def bidirectional_bfs_solve(
             visited_states=1,
             max_frontier_size=0,
             forward_visited=1,
-            backward_visited=1,
+            backward_visited=len(goals),
             message="Cube is already in the solved state.",
         )
 
     forward_frontier: deque[CubeState] = deque([start_state])
-    backward_frontier: deque[CubeState] = deque([goal])
+    backward_frontier: deque[CubeState] = deque(goals)
     forward_parent: dict[CubeState, tuple[CubeState, Move] | None] = {start_state: None}
-    backward_next: dict[CubeState, tuple[CubeState, Move] | None] = {goal: None}
+    backward_next: dict[CubeState, tuple[CubeState, Move] | None] = {
+        goal_state: None for goal_state in goals
+    }
 
     expanded_nodes = 0
     generated_nodes = 0
-    max_frontier_size = 2
+    max_frontier_size = 1 + len(goals)
 
     def _limit_result(message: str, elapsed: float) -> SearchResult:
         return SearchResult(
@@ -133,7 +152,9 @@ def bidirectional_bfs_solve(
                         solution = _reconstruct_joined_path(
                             forward_parent, backward_next, neighbour
                         )
-                        if not verify_solution(start_state, solution, goal):
+                        if not verify_solution(
+                            start_state, solution, any_orientation=any_orientation
+                        ):
                             raise RuntimeError(
                                 "Bidirectional BFS reconstructed an invalid solution."
                             )
@@ -161,7 +182,9 @@ def bidirectional_bfs_solve(
                         solution = _reconstruct_joined_path(
                             forward_parent, backward_next, neighbour
                         )
-                        if not verify_solution(start_state, solution, goal):
+                        if not verify_solution(
+                            start_state, solution, any_orientation=any_orientation
+                        ):
                             raise RuntimeError(
                                 "Bidirectional BFS reconstructed an invalid solution."
                             )

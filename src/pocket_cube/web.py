@@ -5,15 +5,23 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from pocket_cube.constants import FACE_NORMALS, Vector3
+from pocket_cube.constants import FACE_NORMALS, STICKER_COUNT, Vector3
 from pocket_cube.geometry import STICKER_INDEX
 from pocket_cube.moves import apply_moves
-from pocket_cube.notation import format_moves, parse_scramble
+from pocket_cube.notation import describe_solution_steps, format_moves, parse_scramble
+from pocket_cube.scoring import (
+    DEFAULT_SCORES_PATH,
+    clear_scores,
+    load_scores,
+    record_solve_score,
+    summarize_scores,
+)
 from pocket_cube.scramble import generate_scramble
 from pocket_cube.search import (
     SearchResult,
@@ -22,8 +30,14 @@ from pocket_cube.search import (
     ida_star_solve,
     verify_solution,
 )
-from pocket_cube.state import CubeState, is_solved, solved_state
-from pocket_cube.validation import validate_state
+from pocket_cube.state import (
+    CubeState,
+    is_solved,
+    is_solved_any_orientation,
+    solved_orientations,
+    solved_state,
+)
+from pocket_cube.validation import analyze_state, validate_reachable_state, validate_state
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -44,14 +58,24 @@ NET_INDICES: dict[str, list[int]] = {
 }
 
 
-def _parse_state(raw_state: Any) -> CubeState:
+def _parse_raw_tuple(raw_state: Any) -> CubeState:
     if raw_state is None:
         return solved_state()
-    if not isinstance(raw_state, list):
-        raise TypeError("state must be a list of 24 sticker colour strings.")
-    state = tuple(str(item) for item in raw_state)
+    if not isinstance(raw_state, list) or len(raw_state) != STICKER_COUNT:
+        raise ValueError(f"state must be a list of {STICKER_COUNT} sticker colour strings.")
+    return tuple(str(item) for item in raw_state)
+
+
+def _parse_state(raw_state: Any) -> CubeState:
+    state = _parse_raw_tuple(raw_state)
     validate_state(state)
     return state
+
+
+def _analysis_dict(state: CubeState, any_orientation: bool = False) -> dict[str, Any]:
+    targets = solved_orientations() if any_orientation else None
+    analysis = analyze_state(state, reference_targets=targets)
+    return asdict(analysis)
 
 
 def _run_algorithm(
@@ -59,23 +83,74 @@ def _run_algorithm(
     state: CubeState,
     max_nodes: int | None = None,
     max_seconds: float | None = 10.0,
+    any_orientation: bool = False,
 ) -> SearchResult:
     if algorithm == "bibfs":
         return bidirectional_bfs_solve(
-            state, max_nodes=max_nodes, max_seconds=max_seconds
+            state,
+            max_nodes=max_nodes,
+            max_seconds=max_seconds,
+            any_orientation=any_orientation,
         )
     if algorithm == "bfs":
+        if any_orientation:
+            raise ValueError(
+                "Any-orientation solving is supported with Bidirectional BFS ('bibfs')."
+            )
         return bfs_solve(state, max_nodes=max_nodes, max_seconds=max_seconds)
     if algorithm == "idastar":
+        if any_orientation:
+            raise ValueError(
+                "Any-orientation solving is supported with Bidirectional BFS ('bibfs')."
+            )
         return ida_star_solve(state, max_nodes=max_nodes, max_seconds=max_seconds)
     raise ValueError(
         f"Unsupported algorithm {algorithm!r}; expected 'bibfs', 'bfs', or 'idastar'."
     )
 
 
-def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-    """Pure request dispatcher for JSON API endpoints (easily unit-testable)."""
+def handle_api_get(
+    path: str, scores_path: Path = DEFAULT_SCORES_PATH
+) -> tuple[HTTPStatus, dict[str, Any]]:
+    """Pure GET dispatcher for JSON API endpoints."""
+    if path == "/api/layout":
+        state = solved_state()
+        return HTTPStatus.OK, {
+            "net_indices": NET_INDICES,
+            "solved_state": list(state),
+            "is_solved": True,
+            "analysis": _analysis_dict(state),
+        }
+
+    if path == "/api/scores":
+        records = load_scores(scores_path)
+        return HTTPStatus.OK, {
+            "records": [asdict(r) for r in reversed(records)],
+            "summary": summarize_scores(records),
+        }
+
+    return HTTPStatus.NOT_FOUND, {"error": f"Unknown API endpoint: {path}"}
+
+
+def handle_api_post(
+    path: str,
+    payload: dict[str, Any],
+    scores_path: Path = DEFAULT_SCORES_PATH,
+) -> tuple[HTTPStatus, dict[str, Any]]:
+    """Pure POST dispatcher for JSON API endpoints."""
     try:
+        if path == "/api/analyze":
+            state = _parse_raw_tuple(payload.get("state"))
+            any_orientation = bool(payload.get("any_orientation", False))
+            solved_flag = (
+                is_solved_any_orientation(state) if any_orientation else is_solved(state)
+            )
+            return HTTPStatus.OK, {
+                "state": list(state),
+                "is_solved": solved_flag,
+                "analysis": _analysis_dict(state, any_orientation=any_orientation),
+            }
+
         if path == "/api/scramble":
             length = int(payload.get("length", 8))
             raw_seed = payload.get("seed")
@@ -87,6 +162,7 @@ def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dic
                 "moves": [str(m) for m in scramble.moves],
                 "state": list(scramble.state),
                 "is_solved": is_solved(scramble.state),
+                "analysis": _analysis_dict(scramble.state),
             }
 
         if path == "/api/apply":
@@ -94,28 +170,48 @@ def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dic
             moves_text = str(payload.get("moves", ""))
             moves = parse_scramble(moves_text)
             next_state = apply_moves(state, moves)
+            any_orientation = bool(payload.get("any_orientation", False))
+            solved_flag = (
+                is_solved_any_orientation(next_state)
+                if any_orientation
+                else is_solved(next_state)
+            )
             return HTTPStatus.OK, {
                 "applied": format_moves(moves),
                 "moves": [str(m) for m in moves],
                 "state": list(next_state),
-                "is_solved": is_solved(next_state),
+                "is_solved": solved_flag,
+                "analysis": _analysis_dict(next_state, any_orientation=any_orientation),
             }
 
         if path == "/api/solve":
             state = _parse_state(payload.get("state"))
+            validate_reachable_state(state)
             algorithm = str(payload.get("algorithm", "bibfs"))
+            any_orientation = bool(payload.get("any_orientation", False))
             raw_nodes = payload.get("max_nodes")
             max_nodes = None if raw_nodes in (None, "") else int(raw_nodes)
             raw_seconds = payload.get("max_seconds", 10.0)
             max_seconds = None if raw_seconds in (None, "") else float(raw_seconds)
 
             result = _run_algorithm(
-                algorithm, state, max_nodes=max_nodes, max_seconds=max_seconds
+                algorithm,
+                state,
+                max_nodes=max_nodes,
+                max_seconds=max_seconds,
+                any_orientation=any_orientation,
             )
             verified = (
-                verify_solution(state, result.solution)
+                verify_solution(
+                    state, result.solution, any_orientation=any_orientation
+                )
                 if result.solution is not None
                 else False
+            )
+            steps = (
+                describe_solution_steps(result.solution)
+                if result.solution is not None
+                else []
             )
             return HTTPStatus.OK, {
                 "algorithm": result.algorithm,
@@ -128,6 +224,7 @@ def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dic
                     if result.solution is not None
                     else None
                 ),
+                "steps": steps,
                 "solution_length": result.solution_length,
                 "verified": verified,
                 "elapsed_seconds": result.elapsed_seconds,
@@ -138,6 +235,35 @@ def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dic
                 "forward_visited": result.forward_visited,
                 "backward_visited": result.backward_visited,
                 "message": result.message,
+            }
+
+        if path == "/api/scores":
+            elapsed_seconds = float(payload["elapsed_seconds"])
+            mode = str(payload.get("mode", "guided"))
+            scramble_length = int(payload.get("scramble_length", 0))
+            raw_sol_len = payload.get("solution_length")
+            solution_length = None if raw_sol_len is None else int(raw_sol_len)
+            scramble = str(payload.get("scramble", ""))
+            record = record_solve_score(
+                elapsed_seconds,
+                mode=mode,
+                scramble_length=scramble_length,
+                solution_length=solution_length,
+                scramble=scramble,
+                path=scores_path,
+            )
+            records = load_scores(scores_path)
+            return HTTPStatus.OK, {
+                "record": asdict(record),
+                "records": [asdict(r) for r in reversed(records)],
+                "summary": summarize_scores(records),
+            }
+
+        if path == "/api/scores/clear":
+            clear_scores(scores_path)
+            return HTTPStatus.OK, {
+                "records": [],
+                "summary": summarize_scores([]),
             }
 
         if path == "/api/benchmark":
@@ -179,7 +305,7 @@ def handle_api_post(path: str, payload: dict[str, Any]) -> tuple[HTTPStatus, dic
             return HTTPStatus.OK, {"rows": rows}
 
         return HTTPStatus.NOT_FOUND, {"error": f"Unknown API endpoint: {path}"}
-    except (TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError) as exc:
         return HTTPStatus.BAD_REQUEST, {"error": str(exc)}
 
 
@@ -187,7 +313,6 @@ class PocketCubeRequestHandler(BaseHTTPRequestHandler):
     """HTTP handler serving the local Pocket Cube Web UI and JSON API."""
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        # Keep terminal output clean; errors still surface via HTTP status.
         return
 
     def _send_json(self, status: HTTPStatus, data: dict[str, Any]) -> None:
@@ -212,19 +337,8 @@ class PocketCubeRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(content)
             return
 
-        if self.path == "/api/layout":
-            state = solved_state()
-            self._send_json(
-                HTTPStatus.OK,
-                {
-                    "net_indices": NET_INDICES,
-                    "solved_state": list(state),
-                    "is_solved": True,
-                },
-            )
-            return
-
-        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+        status, data = handle_api_get(self.path)
+        self._send_json(status, data)
 
     def do_POST(self) -> None:  # noqa: N802
         length_header = self.headers.get("Content-Length", "0")

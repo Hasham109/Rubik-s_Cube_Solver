@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pocket_cube.moves import Move, apply_moves
-from pocket_cube.state import CubeState, solved_state
+from pocket_cube.state import CubeState, is_solved_any_orientation, solved_state
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,11 @@ def verify_solution(
     start_state: CubeState,
     solution: tuple[Move, ...],
     goal_state: CubeState | None = None,
+    any_orientation: bool = False,
 ) -> bool:
-    """Replay a solution sequence from start_state and check if it reaches goal_state."""
+    """Replay a solution sequence from start_state and check if it reaches a solved goal."""
+    final_state = apply_moves(start_state, solution)
+    if any_orientation:
+        return is_solved_any_orientation(final_state)
     target = solved_state() if goal_state is None else goal_state
-    return apply_moves(start_state, solution) == target
+    return final_state == target

@@ -6,7 +6,13 @@ import pytest
 
 from pocket_cube.constants import FACE_ORDER
 from pocket_cube.moves import Move
-from pocket_cube.notation import format_move, format_moves, parse_scramble, parse_token
+from pocket_cube.notation import (
+    describe_solution_steps,
+    format_move,
+    format_moves,
+    parse_scramble,
+    parse_token,
+)
 
 
 def test_parse_all_primitive_tokens() -> None:
@@ -54,3 +60,16 @@ def test_format_move_and_format_moves() -> None:
     parsed = parse_scramble("R U' F2 L'")
     assert format_moves(parsed) == "R U' F F L'"
     assert format_moves(()) == ""
+
+
+def test_describe_solution_steps_groups_half_turns() -> None:
+    moves = parse_scramble("R U2 F'")
+    steps = describe_solution_steps(moves)
+    assert len(steps) == 3
+    assert steps[0]["notation"] == "R"
+    assert steps[0]["direction"] == "Clockwise 90°"
+    assert steps[1]["notation"] == "U2"
+    assert steps[1]["direction"] == "Half-Turn 180°"
+    assert steps[1]["qtm_moves"] == ["U", "U"]
+    assert steps[2]["notation"] == "F'"
+    assert steps[2]["direction"] == "Counter-Clockwise 90°"
