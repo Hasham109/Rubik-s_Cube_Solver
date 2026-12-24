@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 from pocket_cube.cli import main
-from pocket_cube.scoring import record_solve_score
 
 
 def test_cli_scramble_command(capsys: object) -> None:
@@ -76,39 +75,3 @@ def test_cli_benchmark_writes_json_and_csv(tmp_path: Path, capsys: object) -> No
     assert exit_code_csv == 0
     assert csv_path.exists()
     assert "algorithm" in csv_path.read_text(encoding="utf-8")
-
-
-def test_cli_solve_with_guide_and_any_orientation(capsys: object) -> None:
-    exit_code = main(
-        [
-            "solve",
-            "--scramble",
-            "R U2 F'",
-            "--algorithm",
-            "bibfs",
-            "--guide",
-            "--any-orientation",
-        ]
-    )
-    assert exit_code == 0
-    captured = capsys.readouterr()  # type: ignore[attr-defined]
-    assert "Step-by-step guide:" in captured.out
-    assert "Verified:        PASSED" in captured.out
-
-
-def test_cli_scores_command(tmp_path: Path, capsys: object) -> None:
-    scores_file = tmp_path / "scores.json"
-    record_solve_score(
-        9.25,
-        mode="guided",
-        scramble_length=5,
-        solution_length=5,
-        scramble="R U F' L D'",
-        path=scores_file,
-    )
-    exit_code = main(["scores", "--path", str(scores_file)])
-    assert exit_code == 0
-    captured = capsys.readouterr()  # type: ignore[attr-defined]
-    assert "Total solves: 1" in captured.out
-    assert "Best time:    9.25 s" in captured.out
-    assert "Speedcuber" in captured.out

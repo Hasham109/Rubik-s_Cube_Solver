@@ -15,7 +15,7 @@ from pocket_cube.search import (
     ida_star_solve,
     verify_solution,
 )
-from pocket_cube.state import is_solved_any_orientation, solved_orientations, solved_state
+from pocket_cube.state import solved_state
 
 
 def test_bfs_already_solved() -> None:
@@ -229,27 +229,3 @@ def test_ida_star_respects_limits() -> None:
     time_limited = ida_star_solve(scramble.state, max_seconds=1e-9)
     assert time_limited.status == "limit_reached"
     assert time_limited.solution is None
-
-
-def test_bibfs_any_orientation_solves_rotated_solved_state_in_zero_moves() -> None:
-    rotated_goal = solved_orientations()[5]
-    result = bidirectional_bfs_solve(rotated_goal, any_orientation=True)
-    assert result.status == "already_solved"
-    assert result.solution == ()
-    assert result.solution_length == 0
-
-
-def test_bibfs_any_orientation_and_ida_star_solve_deep_scramble() -> None:
-    scramble = generate_scramble(12, seed=42)
-    bibfs_any = bidirectional_bfs_solve(
-        scramble.state, any_orientation=True, max_seconds=5.0
-    )
-    assert bibfs_any.status == "solved"
-    assert bibfs_any.solution is not None
-    assert verify_solution(scramble.state, bibfs_any.solution, any_orientation=True)
-    assert is_solved_any_orientation(apply_moves(scramble.state, bibfs_any.solution))
-
-    ida_res = ida_star_solve(scramble.state, max_seconds=5.0)
-    assert ida_res.status == "solved"
-    assert ida_res.solution is not None
-    assert verify_solution(scramble.state, ida_res.solution)

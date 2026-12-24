@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
-from operator import itemgetter
 
 from pocket_cube.constants import FACE_ORDER, STICKER_COUNT
 from pocket_cube.geometry import generate_face_permutation, invert_permutation
@@ -62,13 +61,6 @@ def _build_move_permutations() -> dict[Move, tuple[int, ...]]:
 
 MOVE_PERMUTATIONS: dict[Move, tuple[int, ...]] = _build_move_permutations()
 
-# Precomputed dest->src itemgetter appliers run index gathering at C speed while
-# remaining equivalent to: new_state[dest] = old_state[src].
-_MOVE_APPLIERS: dict[Move, Callable[[CubeState], CubeState]] = {
-    move: itemgetter(*invert_permutation(perm))
-    for move, perm in MOVE_PERMUTATIONS.items()
-}
-
 
 def apply_permutation(
     state: CubeState,
@@ -86,10 +78,10 @@ def apply_permutation(
 
 def apply_move(state: CubeState, move: Move) -> CubeState:
     """Apply a single primitive move to a cube state and return a new state."""
-    applier = _MOVE_APPLIERS.get(move)
-    if applier is None:
+    permutation = MOVE_PERMUTATIONS.get(move)
+    if permutation is None:
         raise ValueError(f"Unsupported move: {move!r}.")
-    return applier(state)
+    return apply_permutation(state, permutation)
 
 
 def apply_moves(state: CubeState, moves: Iterable[Move]) -> CubeState:
