@@ -3,9 +3,34 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 from pocket_cube.constants import FACE_ORDER
 from pocket_cube.moves import Move
+
+_FACE_NAMES: dict[str, str] = {
+    "U": "Top (U)",
+    "D": "Bottom (D)",
+    "L": "Left (L)",
+    "R": "Right (R)",
+    "F": "Front (F)",
+    "B": "Back (B)",
+}
+
+_DIRECTION_HINTS: dict[tuple[str, bool], str] = {
+    ("U", True): "Turn Top layer to the left (90° CW from above)",
+    ("U", False): "Turn Top layer to the right (90° CCW from above)",
+    ("D", True): "Turn Bottom layer to the right (90° CW from below)",
+    ("D", False): "Turn Bottom layer to the left (90° CCW from below)",
+    ("R", True): "Turn Right face away/up (90° CW looking at Right)",
+    ("R", False): "Turn Right face toward/down (90° CCW looking at Right)",
+    ("L", True): "Turn Left face toward/down (90° CW looking at Left)",
+    ("L", False): "Turn Left face away/up (90° CCW looking at Left)",
+    ("F", True): "Turn Front face clockwise (90° CW)",
+    ("F", False): "Turn Front face counter-clockwise (90° CCW)",
+    ("B", True): "Turn Back face clockwise from behind (90° CW)",
+    ("B", False): "Turn Back face counter-clockwise from behind (90° CCW)",
+}
 
 
 def parse_token(token: str) -> tuple[Move, ...]:
@@ -62,3 +87,30 @@ def format_move(move: Move) -> str:
 def format_moves(moves: Iterable[Move]) -> str:
     """Format a sequence of primitive moves as a space-separated string."""
     return " ".join(format_move(move) for move in moves)
+
+
+def describe_move(move: Move) -> dict[str, str]:
+    """Return human-readable label and turn guidance for a single primitive move."""
+    notation = format_move(move)
+    direction = "Clockwise 90°" if move.clockwise else "Counter-Clockwise 90°"
+    return {
+        "notation": notation,
+        "face": move.face,
+        "face_name": _FACE_NAMES[move.face],
+        "direction": direction,
+        "instruction": _DIRECTION_HINTS[(move.face, move.clockwise)],
+    }
+
+
+def describe_solution_steps(moves: Iterable[Move]) -> list[dict[str, Any]]:
+    """Return step-by-step beginner guidance for a primitive QTM move sequence."""
+    steps: list[dict[str, Any]] = []
+    for step_number, move in enumerate(moves, start=1):
+        info = describe_move(move)
+        steps.append(
+            {
+                "step_number": step_number,
+                **info,
+            }
+        )
+    return steps

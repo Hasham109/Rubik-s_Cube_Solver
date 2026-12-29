@@ -1,0 +1,52 @@
+[
+  {
+    "elapsed_seconds": 138.809,
+    "score": 672,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": null,
+    "scramble": "F R D' F D' R'",
+    "recorded_at": "2026-12-28T09:50:11+00:00"
+  },
+  {
+    "elapsed_seconds": 120.587,
+    "score": 766,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": null,
+    "scramble": "R' U' B' R L B",
+    "recorded_at": "2026-12-28T09:52:18+00:00"
+  },
+  {
+    "elapsed_seconds": 64.641,
+    "score": 1340,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": null,
+    "scramble": "U' R L D' R' F",
+    "recorded_at": "2026-12-29T04:43:41+00:00"
+  },
+  {
+    "elapsed_seconds": 405.126,
+    "score": 241,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": null,
+    "scramble": "F B' F B L F'",
+    "recorded_at": "2026-12-29T04:50:46+00:00"
+  },
+  {
+    "elapsed_seconds": 1196.688,
+    "score": 100,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": null,
+    "scramble": "B D' U' L F' B",
+    "recorded_at": "2026-12-29T08:23:23+00:00"
+  }
+]

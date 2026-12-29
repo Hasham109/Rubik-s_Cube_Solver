@@ -13,6 +13,7 @@ from pocket_cube.constants import FACE_ORDER
 from pocket_cube.geometry import face_sticker_indices
 from pocket_cube.moves import apply_moves
 from pocket_cube.notation import format_moves, parse_scramble
+from pocket_cube.scoring import DEFAULT_SCORES_PATH, load_scores, summarize_scores
 from pocket_cube.scramble import generate_scramble
 from pocket_cube.search import (
     SearchResult,
@@ -222,6 +223,32 @@ def _handle_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_scores(args: argparse.Namespace) -> int:
+    scores_path = Path(args.path)
+    records = load_scores(scores_path)
+    summary = summarize_scores(records)
+
+    print(f"Score file:   {scores_path}")
+    print(f"Total solves: {summary['total_solves']}")
+    if summary["total_solves"] == 0:
+        print("No solve scores recorded yet. Complete a timed solve in the 3D visualizer!")
+        return 0
+
+    print(f"Best time:    {summary['best_time_seconds']:.2f} s")
+    print(f"Best score:   {summary['best_score']} pts")
+    print(f"Average time: {summary['average_time_seconds']:.2f} s")
+    if summary["ao5_seconds"] is not None:
+        print(f"Ao5 time:     {summary['ao5_seconds']:.2f} s")
+
+    print("\nRecent solves:")
+    for rec in reversed(records[-10:]):
+        print(
+            f"  {rec.elapsed_seconds:>6.2f} s | {rec.score:>5} pts ({rec.tier:<11}) "
+            f"| {rec.source:<6} | {rec.scramble or '(custom)'}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -290,6 +317,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional .csv or .json file path to save results.",
     )
     bench_parser.set_defaults(handler=_handle_benchmark)
+
+    scores_parser = subparsers.add_parser(
+        "scores", help="Show saved time-based solve scores and personal bests."
+    )
+    scores_parser.add_argument(
+        "--path",
+        type=str,
+        default=str(DEFAULT_SCORES_PATH),
+        help="Path to the scores JSON file.",
+    )
+    scores_parser.set_defaults(handler=_handle_scores)
 
     return parser
 

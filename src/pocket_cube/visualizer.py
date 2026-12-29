@@ -1,16 +1,19 @@
-"""Interactive 3D Pocket Cube visualizer using Pygame (optional Milestone 9 UI)."""
+"""Interactive 3D Pocket Cube visualizer & guided solver using Pygame (optional UI)."""
 
 from __future__ import annotations
 
 import argparse
 import math
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pocket_cube.constants import CORNER_POSITIONS, FACE_NORMALS, Vector3
-from pocket_cube.geometry import STICKER_SLOTS, dot
-from pocket_cube.moves import Move, apply_move
-from pocket_cube.notation import format_moves
+from pocket_cube.constants import COLOURS, CORNER_POSITIONS, FACE_NORMALS, Vector3
+from pocket_cube.geometry import STICKER_SLOTS, cross, dot
+from pocket_cube.history import CubeHistory
+from pocket_cube.moves import Move, apply_move, inverse_move
+from pocket_cube.notation import describe_move, format_moves
+from pocket_cube.scoring import record_solve_score
 from pocket_cube.scramble import generate_scramble
 from pocket_cube.search import (
     SearchResult,
@@ -19,6 +22,7 @@ from pocket_cube.search import (
     ida_star_solve,
 )
 from pocket_cube.state import CubeState, is_solved, solved_state
+from pocket_cube.validation import validate_state
 
 FloatVec3 = tuple[float, float, float]
 
@@ -37,7 +41,10 @@ PANEL_RGB = (24, 30, 40)
 TEXT_RGB = (230, 237, 243)
 MUTED_RGB = (139, 148, 158)
 ACCENT_RGB = (88, 166, 255)
+GUIDE_RGB = (56, 217, 245)
+GUIDE_SHADOW_RGB = (10, 14, 20)
 OK_RGB = (63, 185, 80)
+WARN_RGB = (248, 81, 73)
 
 
 def _tangents_for_normal(normal: Vector3) -> tuple[FloatVec3, FloatVec3]:
@@ -48,6 +55,16 @@ def _tangents_for_normal(normal: Vector3) -> tuple[FloatVec3, FloatVec3]:
     if ny != 0:
         return (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
     return (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+
+
+def _right_handed_tangents(normal: Vector3) -> tuple[FloatVec3, FloatVec3]:
+    """Return unit tangents (u, v) such that u x v == normal."""
+    u: Vector3 = (0, 0, 1) if normal[0] != 0 else (1, 0, 0)
+    v = cross(normal, u)
+    return (
+        (float(u[0]), float(u[1]), float(u[2])),
+        (float(v[0]), float(v[1]), float(v[2])),
+    )
 
 
 def build_quad(
@@ -128,6 +145,8 @@ class RenderQuad:
     points_2d: tuple[tuple[float, float], ...]
     colour: tuple[int, int, int]
     avg_z: float
+    sticker_index: int | None = None
+    highlighted: bool = False
 
 
 def build_scene_quads(
@@ -138,6 +157,7 @@ def build_scene_quads(
     center_y: float,
     active_move: Move | None = None,
     move_progress: float = 0.0,
+    highlight_face: str | None = None,
 ) -> list[RenderQuad]:
     """Build and depth-sort all 3D cubie faces and sticker quads for one frame."""
     turn_axis: Vector3 | None = None
@@ -146,6 +166,8 @@ def build_scene_quads(
         turn_axis = FACE_NORMALS[active_move.face]
         target_angle = -math.pi / 2.0 if active_move.clockwise else math.pi / 2.0
         turn_angle = target_angle * move_progress
+
+    highlight_normal = FACE_NORMALS[highlight_face] if highlight_face is not None else None
 
     def _transform(pt: FloatVec3, cubie_pos: Vector3) -> FloatVec3:
         p = pt
@@ -175,11 +197,111 @@ def build_scene_quads(
         avg_z = sum(pt[2] for pt in cam_pts) / 4.0
         pts_2d = tuple(project_point(pt, center_x, center_y) for pt in cam_pts)
         colour = STICKER_RGB[state[idx]]
-        quads.append(RenderQuad(points_2d=pts_2d, colour=colour, avg_z=avg_z))
+        is_highlighted = (
+            highlight_normal is not None and dot(cubie_pos, highlight_normal) == 1
+        )
+        quads.append(
+            RenderQuad(
+                points_2d=pts_2d,
+                colour=colour,
+                avg_z=avg_z,
+                sticker_index=idx,
+                highlighted=is_highlighted,
+            )
+        )
 
     # Painter's algorithm: draw farthest (smallest z) first.
     quads.sort(key=lambda q: q.avg_z)
     return quads
+
+
+def build_guide_arrow_2d(
+    move: Move,
+    yaw: float,
+    pitch: float,
+    center_x: float,
+    center_y: float,
+    phase: float = 0.0,
+    segments: int = 16,
+) -> tuple[list[tuple[float, float]], tuple[tuple[float, float], tuple[float, float], tuple[float, float]]]:
+    """Build a 3D curved directional arrow hovering above the target face.
+
+    Returns (arc_points_2d, (wing_left_2d, tip_2d, wing_right_2d)) in screen coords.
+    The arc sweeps strictly clockwise (-angle) or counter-clockwise (+angle)
+    around the face outward normal, matching ``rotate_minus_90`` / ``rotate_plus_90``.
+    """
+    normal = FACE_NORMALS[move.face]
+    u, v = _right_handed_tangents(normal)
+    lift = 1.14
+    radius = 0.62
+
+    # Animate sweep start smoothly along the arc while preserving direction.
+    sweep = math.pi * 0.85
+    phase_offset = (phase % 1.0) * (math.pi * 2.0) * (-1.0 if move.clockwise else 1.0)
+    base_angle = (math.pi * 0.75 if move.clockwise else -math.pi * 0.25) + phase_offset
+    direction = -1.0 if move.clockwise else 1.0
+
+    def _point_at(theta: float, r: float = radius) -> FloatVec3:
+        cu = math.cos(theta) * r
+        sv = math.sin(theta) * r
+        return (
+            normal[0] * lift + cu * u[0] + sv * v[0],
+            normal[1] * lift + cu * u[1] + sv * v[1],
+            normal[2] * lift + cu * u[2] + sv * v[2],
+        )
+
+    arc_2d: list[tuple[float, float]] = []
+    for i in range(segments + 1):
+        theta = base_angle + direction * sweep * (i / segments)
+        cam = rotate_camera(_point_at(theta), yaw, pitch)
+        arc_2d.append(project_point(cam, center_x, center_y))
+
+    tip_theta = base_angle + direction * sweep
+    back_theta = tip_theta - direction * 0.34
+    tip_pt = project_point(rotate_camera(_point_at(tip_theta), yaw, pitch), center_x, center_y)
+    wing_outer = project_point(
+        rotate_camera(_point_at(back_theta, radius + 0.16), yaw, pitch),
+        center_x,
+        center_y,
+    )
+    wing_inner = project_point(
+        rotate_camera(_point_at(back_theta, radius - 0.16), yaw, pitch),
+        center_x,
+        center_y,
+    )
+    return arc_2d, (wing_outer, tip_pt, wing_inner)
+
+
+def _point_in_convex_quad(
+    px: float, py: float, quad: tuple[tuple[float, float], ...]
+) -> bool:
+    """Return True if (px, py) lies inside a 2D convex polygon."""
+    sign = 0
+    n = len(quad)
+    for i in range(n):
+        x1, y1 = quad[i]
+        x2, y2 = quad[(i + 1) % n]
+        cross_z = (x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)
+        if abs(cross_z) < 1e-9:
+            continue
+        cur = 1 if cross_z > 0 else -1
+        if sign == 0:
+            sign = cur
+        elif sign != cur:
+            return False
+    return sign != 0
+
+
+def pick_sticker_at_point(
+    quads: Sequence[RenderQuad], px: float, py: float
+) -> int | None:
+    """Return the front-most sticker_index under (px, py), or None."""
+    for quad in reversed(quads):
+        if quad.sticker_index is not None and _point_in_convex_quad(
+            px, py, quad.points_2d
+        ):
+            return quad.sticker_index
+    return None
 
 
 _OPPOSITE_FACE: dict[str, str] = {
@@ -238,7 +360,7 @@ def _solve_with_algorithm(state: CubeState, algorithm: str) -> SearchResult:
 
 
 def run_visualizer(initial_algorithm: str = "bibfs") -> int:
-    """Launch the interactive Pygame 3D Pocket Cube visualizer window."""
+    """Launch the interactive Pygame 3D Pocket Cube visualizer & guided solver."""
     try:
         import pygame
     except ImportError as exc:
@@ -248,32 +370,47 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
         ) from exc
 
     pygame.init()
-    width, height = 980, 640
+    width, height = 1020, 680
     screen = pygame.display.set_mode((width, height))
-    pygame.display.set_caption("Pocket Cube Solver (2x2x2) — 3D Visualizer")
+    pygame.display.set_caption("Pocket Cube Solver (2x2x2) — 3D Guided Solver")
     clock = pygame.time.Clock()
     title_font = pygame.font.SysFont("segoeui,arial,sans-serif", 22, bold=True)
-    body_font = pygame.font.SysFont("consolas,monospace", 16)
-    small_font = pygame.font.SysFont("segoeui,arial,sans-serif", 15)
+    body_font = pygame.font.SysFont("consolas,monospace", 15)
+    small_font = pygame.font.SysFont("segoeui,arial,sans-serif", 14)
 
-    state = solved_state()
+    history = CubeHistory()
+    state = history.current_state
     algorithm = initial_algorithm
     yaw = -0.62
     pitch = 0.48
     dragging = False
+    drag_distance = 0.0
 
-    move_queue: list[Move] = []
+    # Queue items: (move_to_animate, record_in_history)
+    move_queue: list[tuple[Move, bool]] = []
     active_move: Move | None = None
+    active_record = False
     move_progress = 0.0
-    turn_duration = 0.22  # seconds per animated quarter-turn
+    turn_duration = 0.28  # seconds per animated quarter-turn
+
+    # Ghost preview animation (wiggles upcoming slice 0 -> 38 deg -> 0 without changing state)
+    hint_pulse = 0.0
+    hint_active = False
 
     solution_moves: list[Move] = []
     solution_index = 0
     auto_play = False
+    auto_pause_remaining = 0.0
+    show_guide = True
+    edit_mode = False
     view_relative_keys = True
-    status_text = "Solved. Drag mouse to orbit; press Space to scramble."
+    status_text = "Solved. Space=Scramble | E=Paint unsolved cube"
     last_scramble_text = "-"
     last_metrics_text = "-"
+    last_score_text = "-"
+    solve_start_time: float | None = None
+    last_scramble_len = 0
+    guide_phase = 0.0
 
     face_key_map = {
         pygame.K_u: "U",
@@ -284,19 +421,98 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
         pygame.K_b: "B",
     }
 
+    last_quads: list[RenderQuad] = []
+
+    def _trigger_undo() -> None:
+        nonlocal state, solution_index, auto_play, hint_active, status_text
+        if active_move is not None or move_queue:
+            return
+        hint_active = False
+        auto_play = False
+        if solution_index > 0:
+            solution_index -= 1
+            move_queue.append((inverse_move(solution_moves[solution_index]), False))
+            status_text = f"Rewound step {solution_index + 1}/{len(solution_moves)}."
+            return
+        if history.can_undo:
+            solution_moves.clear()
+            solution_index = 0
+            entry = history.undo()
+            if entry.move is not None:
+                move_queue.append((inverse_move(entry.move), False))
+                status_text = f"Undoing {entry.move}..."
+            else:
+                state = history.current_state
+                status_text = f"Undid: {entry.description}"
+        else:
+            status_text = "Nothing to undo."
+
+    def _trigger_redo() -> None:
+        nonlocal state, solution_index, auto_play, hint_active, status_text
+        if active_move is not None or move_queue:
+            return
+        hint_active = False
+        auto_play = False
+        if history.can_redo:
+            solution_moves.clear()
+            solution_index = 0
+            entry = history.redo()
+            if entry.move is not None:
+                move_queue.append((entry.move, False))
+                status_text = f"Redoing {entry.move}..."
+            else:
+                state = history.current_state
+                status_text = f"Redid: {entry.description}"
+        elif solution_index < len(solution_moves):
+            move_queue.append((solution_moves[solution_index], False))
+            solution_index += 1
+        else:
+            status_text = "Nothing to redo."
+
     running = True
     while running:
         dt = clock.tick(60) / 1000.0
+        guide_phase = (guide_phase + dt * 0.45) % 1.0
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                dragging = True
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                if event.button == 1:
+                    dragging = True
+                    drag_distance = 0.0
+                elif edit_mode and event.button == 3:
+                    picked = pick_sticker_at_point(last_quads, *event.pos)
+                    if picked is not None:
+                        cur_idx = COLOURS.index(state[picked])
+                        next_col = COLOURS[(cur_idx - 1) % len(COLOURS)]
+                        mutable = list(state)
+                        mutable[picked] = next_col
+                        state = history.record_edit(
+                            tuple(mutable), description=f"Paint #{picked} -> {next_col}"
+                        )
+                        solution_moves.clear()
+                        solution_index = 0
+                        auto_play = False
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                was_click = drag_distance < 5.0
                 dragging = False
+                if was_click and edit_mode and active_move is None:
+                    picked = pick_sticker_at_point(last_quads, *event.pos)
+                    if picked is not None:
+                        cur_idx = COLOURS.index(state[picked])
+                        next_col = COLOURS[(cur_idx + 1) % len(COLOURS)]
+                        mutable = list(state)
+                        mutable[picked] = next_col
+                        state = history.record_edit(
+                            tuple(mutable), description=f"Paint #{picked} -> {next_col}"
+                        )
+                        solution_moves.clear()
+                        solution_index = 0
+                        auto_play = False
             elif event.type == pygame.MOUSEMOTION and dragging:
                 dx, dy = event.rel
+                drag_distance += abs(dx) + abs(dy)
                 yaw += dx * 0.008
                 pitch = max(-1.35, min(1.35, pitch + dy * 0.008))
             elif event.type == pygame.KEYDOWN:
@@ -308,15 +524,44 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     view_relative_keys = not view_relative_keys
                     mode_name = "View-Relative" if view_relative_keys else "Fixed"
                     status_text = f"Key mode: {mode_name}"
+                elif event.key == pygame.K_g:
+                    show_guide = not show_guide
+                    status_text = f"3D Guide Arrow: {'ON' if show_guide else 'OFF'}"
+                elif event.key == pygame.K_e:
+                    edit_mode = not edit_mode
+                    if edit_mode:
+                        auto_play = False
+                        status_text = "Paint Mode ON: click stickers on cube to edit."
+                    else:
+                        status_text = "Paint Mode OFF."
+                elif event.key == pygame.K_h:
+                    if (
+                        active_move is None
+                        and solution_index < len(solution_moves)
+                    ):
+                        hint_active = True
+                        hint_pulse = 0.0
+                elif event.key == pygame.K_LEFTBRACKET:
+                    turn_duration = min(0.65, round(turn_duration + 0.07, 2))
+                    status_text = f"Animation speed: {turn_duration:.2f}s/move"
+                elif event.key == pygame.K_RIGHTBRACKET:
+                    turn_duration = max(0.14, round(turn_duration - 0.07, 2))
+                    status_text = f"Animation speed: {turn_duration:.2f}s/move"
                 elif event.key in (pygame.K_BACKSPACE, pygame.K_0):
-                    state = solved_state()
+                    state = history.reset()
                     move_queue.clear()
                     active_move = None
+                    active_record = False
+                    hint_active = False
                     solution_moves.clear()
                     solution_index = 0
                     auto_play = False
+                    edit_mode = False
                     last_scramble_text = "-"
                     last_metrics_text = "-"
+                    last_score_text = "-"
+                    solve_start_time = None
+                    last_scramble_len = 0
                     status_text = "Reset to solved state."
                 elif event.key == pygame.K_1:
                     algorithm = "bibfs"
@@ -329,40 +574,68 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     status_text = "Algorithm set to IDA* (idastar)."
                 elif event.key == pygame.K_SPACE:
                     scramble = generate_scramble(6)
-                    state = scramble.state
+                    state = history.reset(scramble.state)
                     move_queue.clear()
                     active_move = None
+                    active_record = False
+                    hint_active = False
                     solution_moves.clear()
                     solution_index = 0
                     auto_play = False
+                    edit_mode = False
                     last_scramble_text = format_moves(scramble.moves)
                     last_metrics_text = "-"
+                    last_score_text = "-"
+                    last_scramble_len = len(scramble.moves)
+                    solve_start_time = time.perf_counter()
                     status_text = f"Scrambled (6 QTM): {last_scramble_text}"
                 elif event.key == pygame.K_RETURN:
                     if active_move is None and not move_queue:
-                        res = _solve_with_algorithm(state, algorithm)
-                        if res.solution is not None:
-                            solution_moves = list(res.solution)
-                            solution_index = 0
-                            auto_play = False
-                            sol_str = format_moves(solution_moves) or "(already solved)"
-                            last_metrics_text = (
-                                f"{res.algorithm}: {res.solution_length} QTM | "
-                                f"{res.elapsed_seconds:.4f}s | "
-                                f"expanded={res.expanded_nodes}"
-                            )
-                            status_text = f"Solution: {sol_str} (Right=Step, P=Play)"
-                        else:
-                            status_text = f"{res.status}: {res.message}"
+                        try:
+                            validate_state(state)
+                            res = _solve_with_algorithm(state, algorithm)
+                            if res.solution is not None:
+                                solution_moves = list(res.solution)
+                                solution_index = 0
+                                auto_play = False
+                                edit_mode = False
+                                sol_str = format_moves(solution_moves) or "(already solved)"
+                                last_metrics_text = (
+                                    f"{res.algorithm}: {res.solution_length} QTM | "
+                                    f"{res.elapsed_seconds:.4f}s | exp={res.expanded_nodes}"
+                                )
+                                if solve_start_time is None and solution_moves:
+                                    solve_start_time = time.perf_counter()
+                                status_text = f"Ready ({len(solution_moves)} steps): Right=Step, P=Play"
+                                if not solution_moves:
+                                    status_text = "Cube is already solved!"
+                            else:
+                                status_text = f"{res.status}: {res.message}"
+                        except (TypeError, ValueError) as exc:
+                            status_text = f"Invalid stickers: {exc}"
                 elif event.key in (pygame.K_RIGHT, pygame.K_n):
-                    if solution_index < len(solution_moves):
-                        move_queue.append(solution_moves[solution_index])
+                    if solution_index < len(solution_moves) and not move_queue:
+                        hint_active = False
+                        move_queue.append((solution_moves[solution_index], False))
                         solution_index += 1
+                elif event.key == pygame.K_LEFT:
+                    _trigger_undo()
+                elif event.key == pygame.K_z:
+                    mods = pygame.key.get_mods()
+                    if (mods & pygame.KMOD_CTRL) and (mods & pygame.KMOD_SHIFT):
+                        _trigger_redo()
+                    else:
+                        _trigger_undo()
+                elif event.key == pygame.K_y:
+                    _trigger_redo()
                 elif event.key == pygame.K_p:
                     if solution_index < len(solution_moves):
                         auto_play = not auto_play
+                        auto_pause_remaining = 0.0
                         status_text = (
-                            "Playing solution..." if auto_play else "Playback paused."
+                            "Playing guided solution..."
+                            if auto_play
+                            else "Guided playback paused."
                         )
                 elif event.key in face_key_map:
                     mods = pygame.key.get_mods()
@@ -373,28 +646,79 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                         if view_relative_keys
                         else pressed_face
                     )
-                    move_queue.append(Move(target_face, cw))
+                    move_queue.append((Move(target_face, cw), True))
                     solution_moves.clear()
                     solution_index = 0
                     auto_play = False
 
-        # Advance active 3D turn animation or dequeue next move.
+        # Advance active 3D turn animation, ghost hint wiggle, or guided playback.
+        render_move: Move | None = active_move
+        render_progress = move_progress
+
         if active_move is not None:
             move_progress += dt / turn_duration
+            render_move = active_move
+            render_progress = min(1.0, move_progress)
             if move_progress >= 1.0:
-                state = apply_move(state, active_move)
+                if active_record:
+                    state = history.apply(active_move)
+                else:
+                    state = apply_move(state, active_move)
                 active_move = None
+                active_record = False
                 move_progress = 0.0
-                if is_solved(state) and auto_play:
-                    auto_play = False
-                    status_text = "Solved!"
+                render_move = None
+                render_progress = 0.0
+                auto_pause_remaining = 0.35
+                if is_solved(state):
+                    if auto_play:
+                        auto_play = False
+                    if solve_start_time is not None:
+                        elapsed = time.perf_counter() - solve_start_time
+                        solve_start_time = None
+                        rec = record_solve_score(
+                            elapsed,
+                            source="pygame",
+                            scramble_length=last_scramble_len,
+                            solution_length=len(solution_moves) or None,
+                            scramble=last_scramble_text if last_scramble_text != "-" else "",
+                        )
+                        last_score_text = (
+                            f"{rec.score} pts ({rec.tier}, {rec.elapsed_seconds:.2f}s)"
+                        )
+                        status_text = f"Solved! Score: {rec.score} pts ({rec.tier})"
+                    elif status_text.startswith("Playing"):
+                        status_text = "Solved!"
         elif move_queue:
-            active_move = move_queue.pop(0)
+            active_move, active_record = move_queue.pop(0)
             move_progress = 0.0
         elif auto_play and solution_index < len(solution_moves):
-            active_move = solution_moves[solution_index]
-            solution_index += 1
-            move_progress = 0.0
+            if auto_pause_remaining > 0.0:
+                auto_pause_remaining -= dt
+            else:
+                active_move = solution_moves[solution_index]
+                active_record = False
+                solution_index += 1
+                move_progress = 0.0
+        elif hint_active and solution_index < len(solution_moves):
+            hint_pulse += dt * 2.2
+            if hint_pulse >= 1.0:
+                hint_active = False
+            else:
+                # Smooth back-and-forth 40% turn preview without modifying state.
+                render_move = solution_moves[solution_index]
+                render_progress = 0.42 * math.sin(hint_pulse * math.pi)
+
+        upcoming_move = (
+            solution_moves[solution_index]
+            if (show_guide and solution_index < len(solution_moves))
+            else None
+        )
+        highlight_face = (
+            upcoming_move.face
+            if (upcoming_move is not None and active_move is None)
+            else None
+        )
 
         # Draw 3D scene on left, HUD panel on right.
         screen.fill(BG_RGB)
@@ -406,56 +730,110 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             pitch=pitch,
             center_x=cube_cx,
             center_y=cube_cy,
-            active_move=active_move,
-            move_progress=move_progress,
+            active_move=render_move,
+            move_progress=render_progress,
+            highlight_face=highlight_face,
         )
+        last_quads = quads
         for quad in quads:
             pygame.draw.polygon(screen, quad.colour, quad.points_2d)
+            if quad.highlighted:
+                pygame.draw.polygon(screen, GUIDE_RGB, quad.points_2d, width=3)
+
+        # Draw animated 3D guide arrow hovering over the next move face.
+        if upcoming_move is not None and active_move is None:
+            arc_2d, tri_2d = build_guide_arrow_2d(
+                upcoming_move,
+                yaw=yaw,
+                pitch=pitch,
+                center_x=cube_cx,
+                center_y=cube_cy,
+                phase=guide_phase,
+            )
+            if len(arc_2d) >= 2:
+                pygame.draw.lines(screen, GUIDE_SHADOW_RGB, False, arc_2d, 7)
+                pygame.draw.lines(screen, GUIDE_RGB, False, arc_2d, 4)
+                pygame.draw.polygon(screen, GUIDE_SHADOW_RGB, tri_2d, width=3)
+                pygame.draw.polygon(screen, GUIDE_RGB, tri_2d)
 
         # HUD panel
-        panel_rect = pygame.Rect(610, 20, 350, height - 40)
+        panel_rect = pygame.Rect(615, 18, 385, height - 36)
         pygame.draw.rect(screen, PANEL_RGB, panel_rect, border_radius=10)
         pygame.draw.rect(screen, (48, 54, 61), panel_rect, width=1, border_radius=10)
 
-        y_cursor = 40
-        screen.blit(title_font.render("2x2x2 Pocket Cube", True, TEXT_RGB), (630, y_cursor))
-        y_cursor += 34
+        y_cursor = 34
+        screen.blit(title_font.render("2x2x2 Guided Cube Solver", True, TEXT_RGB), (635, y_cursor))
+        y_cursor += 32
 
-        solved_label = "SOLVED" if is_solved(state) else "SCRAMBLED"
-        solved_col = OK_RGB if is_solved(state) else ACCENT_RGB
+        solved_label = "SOLVED" if is_solved(state) else ("EDITING" if edit_mode else "UNSOLVED")
+        solved_col = OK_RGB if is_solved(state) else (WARN_RGB if edit_mode else ACCENT_RGB)
         screen.blit(
             body_font.render(f"State: {solved_label} | Algo: {algorithm}", True, solved_col),
-            (630, y_cursor),
+            (635, y_cursor),
         )
-        y_cursor += 28
+        y_cursor += 26
 
+        # Guided Next-Step Callout Box
+        guide_rect = pygame.Rect(635, y_cursor, 345, 74)
+        pygame.draw.rect(screen, (16, 22, 30), guide_rect, border_radius=8)
+        pygame.draw.rect(
+            screen,
+            GUIDE_RGB if upcoming_move is not None else (48, 54, 61),
+            guide_rect,
+            width=1,
+            border_radius=8,
+        )
+        if upcoming_move is not None:
+            desc = describe_move(upcoming_move)
+            step_hdr = f"Step {solution_index + 1}/{len(solution_moves)}: {desc['notation']} ({desc['face_name']})"
+            screen.blit(body_font.render(step_hdr[:40], True, GUIDE_RGB), (647, y_cursor + 10))
+            screen.blit(small_font.render(desc["instruction"][:48], True, TEXT_RGB), (647, y_cursor + 38))
+        elif solution_moves and solution_index >= len(solution_moves):
+            screen.blit(body_font.render("All guided steps complete!", True, OK_RGB), (647, y_cursor + 14))
+            screen.blit(small_font.render("Space to scramble again.", True, MUTED_RGB), (647, y_cursor + 40))
+        else:
+            screen.blit(body_font.render("No active guide", True, MUTED_RGB), (647, y_cursor + 12))
+            screen.blit(small_font.render("Scramble (Space) or Paint (E), then Enter", True, MUTED_RGB), (647, y_cursor + 38))
+        y_cursor += 86
+
+        timer_line = (
+            f"Timer:    {time.perf_counter() - solve_start_time:.2f} s"
+            if solve_start_time is not None
+            else "Timer:    0.00 s (Space to start)"
+        )
         info_lines = [
             f"Scramble: {last_scramble_text}",
             f"Metrics:  {last_metrics_text}",
-            f"Step:     {solution_index}/{len(solution_moves)}",
-            f"Keys:     {'View-Relative' if view_relative_keys else 'Fixed'} (C to toggle)",
+            timer_line,
+            f"Score:    {last_score_text}",
+            f"History:  Undo={history.undo_count} (Z) | Redo={history.redo_count} (Y)",
+            f"Speed:    {turn_duration:.2f}s/move ([ / ]) | Arrow: {'ON' if show_guide else 'OFF'} (G)",
+            f"Keys:     {'View-Relative' if view_relative_keys else 'Fixed'} (C)",
             "",
             "Controls:",
             "  Mouse Drag   Orbit 3D cube",
-            "  U D L R F B  Clockwise turn",
-            "  Shift + Key  Counter-CW turn (')",
-            "  Space        Random 6-move scramble",
-            "  Enter        Solve cube",
-            "  Right / N    Step next move",
-            "  P            Play / Pause solution",
+            "  E + Click    Paint stickers (unsolved cube)",
+            "  U D L R F B  Turn face (+Shift for ')",
+            "  Z / Y        Undo / Redo move or edit",
+            "  Space / Ent  Scramble / Solve cube",
+            "  Right / Left Step forward / Undo step",
+            "  P / H        Auto-Play guide / Wiggle hint",
             "  1 / 2 / 3    bibfs / bfs / idastar",
-            "  Backspace    Reset to solved",
-            "  V            Reset camera angle",
+            "  Backspace/V  Reset solved / Reset camera",
         ]
         for line in info_lines:
-            col = TEXT_RGB if line.startswith(("Controls", "Scramble", "Metrics", "Step", "Keys")) else MUTED_RGB
-            screen.blit(small_font.render(line, True, col), (630, y_cursor))
-            y_cursor += 22
+            col = (
+                TEXT_RGB
+                if line.startswith(("Controls", "Scramble", "Metrics", "Timer", "Score", "History", "Speed", "Keys"))
+                else MUTED_RGB
+            )
+            screen.blit(small_font.render(line, True, col), (635, y_cursor))
+            y_cursor += 20
 
         # Status bar at bottom of HUD
         screen.blit(
-            small_font.render(status_text[:44], True, ACCENT_RGB),
-            (630, height - 56),
+            small_font.render(status_text[:50], True, ACCENT_RGB),
+            (635, height - 48),
         )
 
         pygame.display.flip()

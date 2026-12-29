@@ -93,22 +93,16 @@ Export results to JSON or CSV:
 python -m pocket_cube.cli benchmark --depths 3 4 5 --seed 42 --output benchmarks/results.json
 ```
 
-### 4. Launch the Local Web UI
-
-```powershell
-python -m pocket_cube.web --port 8000
-```
-
-Then open `http://127.0.0.1:8000` in your browser for the interactive unfolded 2×2×2 cube net, live moves, solver metrics, animated solution playback, and benchmark table.
-
-### 5. Launch the 3D Pygame Desktop Visualizer (Optional)
+### 4. Launch the 3D Pygame Guided Visualizer (Optional)
 
 ```powershell
 python -m pip install -e ".[ui]"
 python -m pocket_cube.visualizer
 ```
+powershell Command to run game:
+.\.venv\Scripts\python.exe -m pocket_cube.visualizer
 
-Drag the mouse to orbit the 3D cube, press `U/D/L/R/F/B` (`Shift` for `'`) to turn faces with smooth 3D animation, `Space` to scramble, `Enter` to solve, and `Right`/`P` for step-by-step or auto playback.
+Drag the mouse to orbit the 3D cube, press `E` + click stickers to paint an unsolved cube, `U/D/L/R/F/B` (`Shift` for `'`) to turn faces with smooth 3D animation, `Z`/`Y` (`Ctrl+Z`/`Ctrl+Y`) to undo or redo manual moves and sticker edits, `Space` to scramble & start the solve timer, `Enter` to solve, `Right`/`Left`/`P`/`H` for step-by-step guided arrows, rewind, auto-play, and wiggle hints, and `python -m pocket_cube.cli scores` to view your time-based scores.
 
 ---
 
