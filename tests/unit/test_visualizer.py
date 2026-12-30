@@ -9,11 +9,15 @@ from pocket_cube.state import solved_state
 from pocket_cube.visualizer import (
     build_guide_arrow_2d,
     build_scene_quads,
+    describe_move_in_view,
+    is_face_facing_camera,
     pick_sticker_at_point,
     project_point,
     resolve_camera_face,
     rotate_axis_angle,
     rotate_camera,
+    target_camera_angles_for_face,
+    view_face_for_cube_face,
 )
 
 
@@ -92,3 +96,32 @@ def test_guide_arrow_highlight_and_sticker_picking() -> None:
     assert len(ccw_arc) == 17
     assert len(cw_tip) == 3
     assert cw_arc != ccw_arc
+
+
+def test_view_relative_guide_adapts_when_orbiting_sides() -> None:
+    # Internal move on Back (Blue) face
+    move_b = Move("B", True)
+
+    # From front view (yaw=0): B is Back
+    assert view_face_for_cube_face("B", yaw=0.0, pitch=0.0) == "B"
+    assert is_face_facing_camera("B", yaw=0.0, pitch=0.0) is False
+    desc_front = describe_move_in_view(move_b, yaw=0.0, pitch=0.0, view_relative=True)
+    assert desc_front["notation"] == "B"
+    assert desc_front["view_face"] == "B"
+
+    # Orbit 180 degrees so Blue (B) is now directly in Front of the player
+    assert view_face_for_cube_face("B", yaw=math.pi, pitch=0.0) == "F"
+    assert is_face_facing_camera("B", yaw=math.pi, pitch=0.0) is True
+    desc_back = describe_move_in_view(
+        move_b, yaw=math.pi, pitch=0.0, view_relative=True
+    )
+    assert desc_back["notation"] == "F"
+    assert desc_back["view_face"] == "F"
+    assert "Front" in desc_back["face_label"]
+    assert "Blue" in desc_back["face_label"]
+
+    # Orbit target angles bring every face into front view
+    for face in ("U", "D", "L", "R", "F", "B"):
+        ty, tp = target_camera_angles_for_face(face)
+        assert is_face_facing_camera(face, ty, tp) is True
+        assert resolve_camera_face("F", ty, tp) == face

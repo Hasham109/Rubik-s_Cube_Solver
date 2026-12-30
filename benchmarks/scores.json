@@ -48,5 +48,25 @@
     "solution_length": null,
     "scramble": "B D' U' L F' B",
     "recorded_at": "2026-12-29T08:23:23+00:00"
+  },
+  {
+    "elapsed_seconds": 57.662,
+    "score": 1478,
+    "tier": "Learner",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 7,
+    "scramble": "U' D' F' R' L' B",
+    "recorded_at": "2026-12-30T14:40:42+00:00"
+  },
+  {
+    "elapsed_seconds": 25.711,
+    "score": 2800,
+    "tier": "Learner",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 6,
+    "scramble": "L' D' R' F R U",
+    "recorded_at": "2026-12-30T14:41:15+00:00"
   }
 ]

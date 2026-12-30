@@ -35,6 +35,15 @@ STICKER_RGB: dict[str, tuple[int, int, int]] = {
     "B": (0, 81, 186),     # Blue
 }
 
+FACE_COLOUR_NAMES: dict[str, str] = {
+    "U": "White",
+    "D": "Yellow",
+    "L": "Orange",
+    "R": "Red",
+    "F": "Green",
+    "B": "Blue",
+}
+
 CUBIE_BODY_RGB = (22, 26, 33)
 BG_RGB = (15, 19, 26)
 PANEL_RGB = (24, 30, 40)
@@ -314,8 +323,8 @@ _OPPOSITE_FACE: dict[str, str] = {
 }
 
 
-def resolve_camera_face(key_face: str, yaw: float, pitch: float) -> str:
-    """Map a user-pressed face (U/D/L/R/F/B) to the cube face matching the camera view.
+def camera_face_mapping(yaw: float, pitch: float) -> dict[str, str]:
+    """Return mapping {view_face: internal_cube_face} for the current camera angle.
 
     Selects three mutually orthogonal axes in camera space:
     - Front (F) = face pointing most toward the viewer (+z), Back (B) = opposite
@@ -340,7 +349,7 @@ def resolve_camera_face(key_face: str, yaw: float, pitch: float) -> str:
     up = max(remaining_ud, key=lambda f: cam_normals[f][1])
     down = _OPPOSITE_FACE[up]
 
-    mapping = {
+    return {
         "F": front,
         "B": back,
         "R": right,
@@ -348,7 +357,63 @@ def resolve_camera_face(key_face: str, yaw: float, pitch: float) -> str:
         "U": up,
         "D": down,
     }
-    return mapping[key_face]
+
+
+def resolve_camera_face(key_face: str, yaw: float, pitch: float) -> str:
+    """Map a user-pressed face (U/D/L/R/F/B) to the cube face matching the camera view."""
+    return camera_face_mapping(yaw, pitch)[key_face]
+
+
+def view_face_for_cube_face(cube_face: str, yaw: float, pitch: float) -> str:
+    """Map an internal cube face to the current camera-relative face (F/B/U/D/L/R)."""
+    mapping = camera_face_mapping(yaw, pitch)
+    for view_face, internal_face in mapping.items():
+        if internal_face == cube_face:
+            return view_face
+    return cube_face
+
+
+def is_face_facing_camera(face: str, yaw: float, pitch: float) -> bool:
+    """Return True if the face outward normal points toward the camera."""
+    n = FACE_NORMALS[face]
+    cam_n = rotate_camera((float(n[0]), float(n[1]), float(n[2])), yaw=yaw, pitch=pitch)
+    return cam_n[2] > -0.05
+
+
+def describe_move_in_view(
+    move: Move,
+    yaw: float,
+    pitch: float,
+    view_relative: bool = True,
+) -> dict[str, str]:
+    """Describe a move relative to the current camera orientation (or fixed frame)."""
+    display_face = (
+        view_face_for_cube_face(move.face, yaw, pitch) if view_relative else move.face
+    )
+    info = describe_move(Move(display_face, move.clockwise))
+    colour_name = FACE_COLOUR_NAMES[move.face]
+    return {
+        **info,
+        "colour": colour_name,
+        "cube_face": move.face,
+        "view_face": display_face,
+        "face_label": f"{info['face_name']} / {colour_name}",
+    }
+
+
+def target_camera_angles_for_face(face: str) -> tuple[float, float]:
+    """Return comfortable (yaw, pitch) camera angles that bring ``face`` into front view."""
+    if face == "F":
+        return (-0.42, 0.36)
+    if face == "R":
+        return (-math.pi / 2.0 - 0.25, 0.36)
+    if face == "B":
+        return (math.pi - 0.35, 0.36)
+    if face == "L":
+        return (math.pi / 2.0 + 0.25, 0.36)
+    if face == "U":
+        return (-0.35, 1.15)
+    return (-0.35, -1.15)
 
 
 def _solve_with_algorithm(state: CubeState, algorithm: str) -> SearchResult:
@@ -420,6 +485,9 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
         pygame.K_f: "F",
         pygame.K_b: "B",
     }
+
+    # Smooth camera orbit target (used by O shortcut to focus on upcoming face)
+    cam_anim: tuple[float, float, float, float, float] | None = None
 
     last_quads: list[RenderQuad] = []
 
@@ -520,6 +588,16 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     running = False
                 elif event.key == pygame.K_v:
                     yaw, pitch = -0.62, 0.48
+                    cam_anim = None
+                elif event.key == pygame.K_o:
+                    if solution_index < len(solution_moves):
+                        target_yaw, target_pitch = target_camera_angles_for_face(
+                            solution_moves[solution_index].face
+                        )
+                        # Shortest angular path for yaw
+                        delta = (target_yaw - yaw + math.pi) % (2.0 * math.pi) - math.pi
+                        cam_anim = (yaw, pitch, yaw + delta, target_pitch, 0.0)
+                        status_text = "Focusing camera on active step face..."
                 elif event.key == pygame.K_c:
                     view_relative_keys = not view_relative_keys
                     mode_name = "View-Relative" if view_relative_keys else "Fixed"
@@ -646,10 +724,30 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                         if view_relative_keys
                         else pressed_face
                     )
-                    move_queue.append((Move(target_face, cw), True))
-                    solution_moves.clear()
-                    solution_index = 0
-                    auto_play = False
+                    chosen_move = Move(target_face, cw)
+                    if (
+                        solution_index < len(solution_moves)
+                        and chosen_move == solution_moves[solution_index]
+                        and not move_queue
+                    ):
+                        hint_active = False
+                        move_queue.append((chosen_move, False))
+                        solution_index += 1
+                    else:
+                        move_queue.append((chosen_move, True))
+                        solution_moves.clear()
+                        solution_index = 0
+                        auto_play = False
+
+        if cam_anim is not None and not dragging:
+            sy, sp, ty, tp, prog = cam_anim
+            prog = min(1.0, prog + dt / 0.32)
+            ease = 1.0 - (1.0 - prog) ** 3
+            yaw = sy + (ty - sy) * ease
+            pitch = sp + (tp - sp) * ease
+            cam_anim = None if prog >= 1.0 else (sy, sp, ty, tp, prog)
+        elif dragging:
+            cam_anim = None
 
         # Advance active 3D turn animation, ghost hint wiggle, or guided playback.
         render_move: Move | None = active_move
@@ -724,6 +822,30 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
         screen.fill(BG_RGB)
         cube_cx = 310.0
         cube_cy = height / 2.0
+
+        def _draw_guide_arrow(move: Move) -> None:
+            arc_2d, tri_2d = build_guide_arrow_2d(
+                move,
+                yaw=yaw,
+                pitch=pitch,
+                center_x=cube_cx,
+                center_y=cube_cy,
+                phase=guide_phase,
+            )
+            if len(arc_2d) >= 2:
+                pygame.draw.lines(screen, GUIDE_SHADOW_RGB, False, arc_2d, 7)
+                pygame.draw.lines(screen, GUIDE_RGB, False, arc_2d, 4)
+                pygame.draw.polygon(screen, GUIDE_SHADOW_RGB, tri_2d, width=3)
+                pygame.draw.polygon(screen, GUIDE_RGB, tri_2d)
+
+        arrow_in_front = (
+            upcoming_move is not None
+            and active_move is None
+            and is_face_facing_camera(upcoming_move.face, yaw, pitch)
+        )
+        if upcoming_move is not None and active_move is None and not arrow_in_front:
+            _draw_guide_arrow(upcoming_move)
+
         quads = build_scene_quads(
             state,
             yaw=yaw,
@@ -740,21 +862,9 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             if quad.highlighted:
                 pygame.draw.polygon(screen, GUIDE_RGB, quad.points_2d, width=3)
 
-        # Draw animated 3D guide arrow hovering over the next move face.
-        if upcoming_move is not None and active_move is None:
-            arc_2d, tri_2d = build_guide_arrow_2d(
-                upcoming_move,
-                yaw=yaw,
-                pitch=pitch,
-                center_x=cube_cx,
-                center_y=cube_cy,
-                phase=guide_phase,
-            )
-            if len(arc_2d) >= 2:
-                pygame.draw.lines(screen, GUIDE_SHADOW_RGB, False, arc_2d, 7)
-                pygame.draw.lines(screen, GUIDE_RGB, False, arc_2d, 4)
-                pygame.draw.polygon(screen, GUIDE_SHADOW_RGB, tri_2d, width=3)
-                pygame.draw.polygon(screen, GUIDE_RGB, tri_2d)
+        # Draw animated 3D guide arrow on top when the target face faces the camera.
+        if upcoming_move is not None and active_move is None and arrow_in_front:
+            _draw_guide_arrow(upcoming_move)
 
         # HUD panel
         panel_rect = pygame.Rect(615, 18, 385, height - 36)
@@ -784,10 +894,23 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             border_radius=8,
         )
         if upcoming_move is not None:
-            desc = describe_move(upcoming_move)
-            step_hdr = f"Step {solution_index + 1}/{len(solution_moves)}: {desc['notation']} ({desc['face_name']})"
-            screen.blit(body_font.render(step_hdr[:40], True, GUIDE_RGB), (647, y_cursor + 10))
-            screen.blit(small_font.render(desc["instruction"][:48], True, TEXT_RGB), (647, y_cursor + 38))
+            desc = describe_move_in_view(
+                upcoming_move, yaw, pitch, view_relative=view_relative_keys
+            )
+            step_hdr = (
+                f"Step {solution_index + 1}/{len(solution_moves)}: "
+                f"{desc['notation']} ({desc['face_label']})"
+            )
+            hint_suffix = (
+                ""
+                if is_face_facing_camera(upcoming_move.face, yaw, pitch)
+                else " [O: Focus]"
+            )
+            screen.blit(body_font.render(step_hdr[:42], True, GUIDE_RGB), (647, y_cursor + 10))
+            screen.blit(
+                small_font.render((desc["instruction"] + hint_suffix)[:49], True, TEXT_RGB),
+                (647, y_cursor + 38),
+            )
         elif solution_moves and solution_index >= len(solution_moves):
             screen.blit(body_font.render("All guided steps complete!", True, OK_RGB), (647, y_cursor + 14))
             screen.blit(small_font.render("Space to scramble again.", True, MUTED_RGB), (647, y_cursor + 40))
@@ -801,12 +924,19 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             if solve_start_time is not None
             else "Timer:    0.00 s (Space to start)"
         )
+        cam_map = camera_face_mapping(yaw, pitch)
+        view_line = (
+            f"View:     F={FACE_COLOUR_NAMES[cam_map['F']]} "
+            f"U={FACE_COLOUR_NAMES[cam_map['U']]} "
+            f"R={FACE_COLOUR_NAMES[cam_map['R']]}"
+        )
         info_lines = [
             f"Scramble: {last_scramble_text}",
             f"Metrics:  {last_metrics_text}",
             timer_line,
             f"Score:    {last_score_text}",
             f"History:  Undo={history.undo_count} (Z) | Redo={history.redo_count} (Y)",
+            view_line,
             f"Speed:    {turn_duration:.2f}s/move ([ / ]) | Arrow: {'ON' if show_guide else 'OFF'} (G)",
             f"Keys:     {'View-Relative' if view_relative_keys else 'Fixed'} (C)",
             "",
@@ -817,18 +947,18 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             "  Z / Y        Undo / Redo move or edit",
             "  Space / Ent  Scramble / Solve cube",
             "  Right / Left Step forward / Undo step",
-            "  P / H        Auto-Play guide / Wiggle hint",
+            "  P / H / O    Auto-Play / Wiggle / Focus face",
             "  1 / 2 / 3    bibfs / bfs / idastar",
             "  Backspace/V  Reset solved / Reset camera",
         ]
         for line in info_lines:
             col = (
                 TEXT_RGB
-                if line.startswith(("Controls", "Scramble", "Metrics", "Timer", "Score", "History", "Speed", "Keys"))
+                if line.startswith(("Controls", "Scramble", "Metrics", "Timer", "Score", "History", "View", "Speed", "Keys"))
                 else MUTED_RGB
             )
             screen.blit(small_font.render(line, True, col), (635, y_cursor))
-            y_cursor += 20
+            y_cursor += 19
 
         # Status bar at bottom of HUD
         screen.blit(
