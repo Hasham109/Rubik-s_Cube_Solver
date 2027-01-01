@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from pocket_cube.moves import Move
 from pocket_cube.state import solved_state
 from pocket_cube.visualizer import (
+    WinSummary,
     build_guide_arrow_2d,
     build_scene_quads,
+    build_win_summary,
+    create_confetti,
     describe_move_in_view,
     is_face_facing_camera,
     pick_sticker_at_point,
@@ -17,6 +21,7 @@ from pocket_cube.visualizer import (
     rotate_axis_angle,
     rotate_camera,
     target_camera_angles_for_face,
+    update_confetti,
     view_face_for_cube_face,
 )
 
@@ -125,3 +130,53 @@ def test_view_relative_guide_adapts_when_orbiting_sides() -> None:
         ty, tp = target_camera_angles_for_face(face)
         assert is_face_facing_camera(face, ty, tp) is True
         assert resolve_camera_face("F", ty, tp) == face
+
+
+def test_win_summary_tracks_personal_best_and_confetti(tmp_path: Path) -> None:
+    scores_file = tmp_path / "scores.json"
+
+    first = build_win_summary(
+        15.0,
+        moves_used=6,
+        scramble_length=6,
+        solution_length=6,
+        scramble="R U F' L D' B",
+        scores_path=scores_file,
+    )
+    assert isinstance(first, WinSummary)
+    assert first.is_new_best is True
+    assert first.total_solves == 1
+    assert first.moves_used == 6
+
+    # Slower solve -> not a new best
+    slower = build_win_summary(
+        25.0,
+        moves_used=8,
+        scramble_length=6,
+        solution_length=None,
+        scramble="U R F' L D' B",
+        scores_path=scores_file,
+    )
+    assert slower.is_new_best is False
+    assert slower.best_score == first.score
+    assert slower.total_solves == 2
+
+    # Faster solve -> new personal best
+    faster = build_win_summary(
+        4.0,
+        moves_used=5,
+        scramble_length=6,
+        solution_length=5,
+        scramble="F R U' L D' B",
+        scores_path=scores_file,
+    )
+    assert faster.is_new_best is True
+    assert faster.best_score == faster.score
+    assert faster.tier == "Grandmaster"
+    assert faster.total_solves == 3
+
+    particles = create_confetti(1020, 680, count=20, seed=42)
+    assert len(particles) == 20
+    initial_ys = [p.y for p in particles]
+    update_confetti(particles, dt=0.5, width=1020, height=680)
+    assert [p.y for p in particles] != initial_ys

@@ -102,7 +102,7 @@ python -m pocket_cube.visualizer
 powershell Command to run game:
 .\.venv\Scripts\python.exe -m pocket_cube.visualizer
 
-Drag the mouse to orbit the 3D cube, press `E` + click stickers to paint an unsolved cube, `U/D/L/R/F/B` (`Shift` for `'`) to turn faces with smooth 3D animation, `Z`/`Y` (`Ctrl+Z`/`Ctrl+Y`) to undo or redo manual moves and sticker edits, `Space` to scramble & start the solve timer, `Enter` to solve, `Right`/`Left`/`P`/`H`/`O` for step-by-step view-relative guided arrows, rewind, auto-play, wiggle hints, and camera focus on the active step face, and `python -m pocket_cube.cli scores` to view your time-based scores.
+Drag the mouse to orbit the 3D cube, press `E` + click stickers to paint an unsolved cube, `U/D/L/R/F/B` (`Shift` for `'`) to turn faces with smooth 3D animation, `Z`/`Y` (`Ctrl+Z`/`Ctrl+Y`) to undo or redo manual moves and sticker edits, `Space` to scramble & start the solve timer, `Enter` to solve, `Right`/`Left`/`P`/`H`/`O` for step-by-step view-relative guided arrows, rewind, auto-play, wiggle hints, and camera focus on the active step face, and `python -m pocket_cube.cli scores` to view your time-based scores. Completing a solve opens a **Congratulations / Win Window** with confetti, your score, rank tier, personal best status, and a one-click **Play Again** option.
 
 ---
 

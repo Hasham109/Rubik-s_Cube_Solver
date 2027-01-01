@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import argparse
 import math
+import random
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from pocket_cube.constants import COLOURS, CORNER_POSITIONS, FACE_NORMALS, Vector3
 from pocket_cube.geometry import STICKER_SLOTS, cross, dot
 from pocket_cube.history import CubeHistory
 from pocket_cube.moves import Move, apply_move, inverse_move
 from pocket_cube.notation import describe_move, format_moves
-from pocket_cube.scoring import record_solve_score
+from pocket_cube.scoring import (
+    DEFAULT_SCORES_PATH,
+    load_scores,
+    record_solve_score,
+    summarize_scores,
+)
 from pocket_cube.scramble import generate_scramble
 from pocket_cube.search import (
     SearchResult,
@@ -416,6 +423,109 @@ def target_camera_angles_for_face(face: str) -> tuple[float, float]:
     return (-0.35, -1.15)
 
 
+@dataclass(frozen=True)
+class WinSummary:
+    """Summary metrics displayed in the post-solve Congratulations window."""
+
+    score: int
+    tier: str
+    elapsed_seconds: float
+    moves_used: int
+    scramble: str
+    best_score: int
+    best_time_seconds: float
+    total_solves: int
+    is_new_best: bool
+
+
+@dataclass
+class ConfettiParticle:
+    """Animated celebration particle rendered behind/around the Win window."""
+
+    x: float
+    y: float
+    vx: float
+    vy: float
+    size: int
+    colour: tuple[int, int, int]
+
+
+def build_win_summary(
+    elapsed_seconds: float,
+    *,
+    moves_used: int,
+    scramble_length: int,
+    solution_length: int | None,
+    scramble: str,
+    scores_path: Path = DEFAULT_SCORES_PATH,
+) -> WinSummary:
+    """Record a completed solve score and compute celebration summary metrics."""
+    prior_records = load_scores(scores_path)
+    prior_best = summarize_scores(prior_records)["best_score"]
+
+    record = record_solve_score(
+        elapsed_seconds,
+        source="pygame",
+        scramble_length=scramble_length,
+        solution_length=solution_length,
+        scramble=scramble,
+        path=scores_path,
+    )
+    all_records = prior_records + [record]
+    summary = summarize_scores(all_records)
+    is_new_best = prior_best is None or record.score > prior_best
+
+    return WinSummary(
+        score=record.score,
+        tier=record.tier,
+        elapsed_seconds=record.elapsed_seconds,
+        moves_used=moves_used,
+        scramble=scramble,
+        best_score=int(summary["best_score"]),
+        best_time_seconds=float(summary["best_time_seconds"]),
+        total_solves=int(summary["total_solves"]),
+        is_new_best=is_new_best,
+    )
+
+
+def create_confetti(
+    width: int,
+    height: int,
+    count: int = 70,
+    seed: int | None = None,
+) -> list[ConfettiParticle]:
+    """Generate confetti particles in the six Pocket Cube sticker colours."""
+    rng = random.Random(seed)
+    palette = tuple(STICKER_RGB.values())
+    particles: list[ConfettiParticle] = []
+    for _ in range(count):
+        particles.append(
+            ConfettiParticle(
+                x=rng.uniform(0.0, float(width)),
+                y=rng.uniform(-float(height) * 0.6, float(height) * 0.35),
+                vx=rng.uniform(-45.0, 45.0),
+                vy=rng.uniform(90.0, 210.0),
+                size=rng.randint(5, 10),
+                colour=rng.choice(palette),
+            )
+        )
+    return particles
+
+
+def update_confetti(
+    particles: list[ConfettiParticle],
+    dt: float,
+    width: int,
+    height: int,
+) -> None:
+    """Advance confetti positions and wrap particles falling past the bottom."""
+    for p in particles:
+        p.x = (p.x + p.vx * dt) % float(width)
+        p.y += p.vy * dt
+        if p.y > height + 12:
+            p.y = -12.0
+
+
 def _solve_with_algorithm(state: CubeState, algorithm: str) -> SearchResult:
     if algorithm == "bfs":
         return bfs_solve(state, max_seconds=10.0)
@@ -440,8 +550,19 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
     pygame.display.set_caption("Pocket Cube Solver (2x2x2) — 3D Guided Solver")
     clock = pygame.time.Clock()
     title_font = pygame.font.SysFont("segoeui,arial,sans-serif", 22, bold=True)
+    win_title_font = pygame.font.SysFont("segoeui,arial,sans-serif", 32, bold=True)
+    win_score_font = pygame.font.SysFont("segoeui,arial,sans-serif", 28, bold=True)
     body_font = pygame.font.SysFont("consolas,monospace", 15)
     small_font = pygame.font.SysFont("segoeui,arial,sans-serif", 14)
+
+    win_card_w, win_card_h = 460, 370
+    win_card_rect = pygame.Rect(
+        (width - win_card_w) // 2, (height - win_card_h) // 2, win_card_w, win_card_h
+    )
+    play_again_rect = pygame.Rect(win_card_rect.left + 32, win_card_rect.bottom - 66, 188, 42)
+    close_win_rect = pygame.Rect(win_card_rect.right - 220, win_card_rect.bottom - 66, 188, 42)
+    dim_overlay = pygame.Surface((width, height), pygame.SRCALPHA)
+    dim_overlay.fill((8, 12, 18, 185))
 
     history = CubeHistory()
     state = history.current_state
@@ -475,7 +596,10 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
     last_score_text = "-"
     solve_start_time: float | None = None
     last_scramble_len = 0
+    moves_made_count = 0
     guide_phase = 0.0
+    win_summary: WinSummary | None = None
+    confetti: list[ConfettiParticle] = []
 
     face_key_map = {
         pygame.K_u: "U",
@@ -537,14 +661,55 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
         else:
             status_text = "Nothing to redo."
 
+    def _start_fresh_scramble() -> None:
+        nonlocal state, active_move, active_record, hint_active, auto_play, edit_mode
+        nonlocal solution_index, last_scramble_text, last_metrics_text, last_score_text
+        nonlocal last_scramble_len, moves_made_count, solve_start_time, status_text
+        nonlocal win_summary, confetti
+        scramble = generate_scramble(6)
+        state = history.reset(scramble.state)
+        move_queue.clear()
+        active_move = None
+        active_record = False
+        hint_active = False
+        solution_moves.clear()
+        solution_index = 0
+        auto_play = False
+        edit_mode = False
+        win_summary = None
+        confetti.clear()
+        last_scramble_text = format_moves(scramble.moves)
+        last_metrics_text = "-"
+        last_score_text = "-"
+        last_scramble_len = len(scramble.moves)
+        moves_made_count = 0
+        solve_start_time = time.perf_counter()
+        status_text = f"Scrambled (6 QTM): {last_scramble_text}"
+
     running = True
     while running:
         dt = clock.tick(60) / 1000.0
         guide_phase = (guide_phase + dt * 0.45) % 1.0
+        if win_summary is not None:
+            yaw += dt * 0.45
+            update_confetti(confetti, dt, width, height)
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            elif win_summary is not None:
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if play_again_rect.collidepoint(event.pos):
+                        _start_fresh_scramble()
+                    elif close_win_rect.collidepoint(event.pos):
+                        win_summary = None
+                        confetti.clear()
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_SPACE:
+                        _start_fresh_scramble()
+                    elif event.key in (pygame.K_RETURN, pygame.K_ESCAPE):
+                        win_summary = None
+                        confetti.clear()
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
                 if event.button == 1:
                     dragging = True
@@ -635,11 +800,14 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     solution_index = 0
                     auto_play = False
                     edit_mode = False
+                    win_summary = None
+                    confetti.clear()
                     last_scramble_text = "-"
                     last_metrics_text = "-"
                     last_score_text = "-"
                     solve_start_time = None
                     last_scramble_len = 0
+                    moves_made_count = 0
                     status_text = "Reset to solved state."
                 elif event.key == pygame.K_1:
                     algorithm = "bibfs"
@@ -651,22 +819,7 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     algorithm = "idastar"
                     status_text = "Algorithm set to IDA* (idastar)."
                 elif event.key == pygame.K_SPACE:
-                    scramble = generate_scramble(6)
-                    state = history.reset(scramble.state)
-                    move_queue.clear()
-                    active_move = None
-                    active_record = False
-                    hint_active = False
-                    solution_moves.clear()
-                    solution_index = 0
-                    auto_play = False
-                    edit_mode = False
-                    last_scramble_text = format_moves(scramble.moves)
-                    last_metrics_text = "-"
-                    last_score_text = "-"
-                    last_scramble_len = len(scramble.moves)
-                    solve_start_time = time.perf_counter()
-                    status_text = f"Scrambled (6 QTM): {last_scramble_text}"
+                    _start_fresh_scramble()
                 elif event.key == pygame.K_RETURN:
                     if active_move is None and not move_queue:
                         try:
@@ -684,6 +837,7 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                                 )
                                 if solve_start_time is None and solution_moves:
                                     solve_start_time = time.perf_counter()
+                                    moves_made_count = 0
                                 status_text = f"Ready ({len(solution_moves)} steps): Right=Step, P=Play"
                                 if not solution_moves:
                                     status_text = "Cube is already solved!"
@@ -725,6 +879,9 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                         else pressed_face
                     )
                     chosen_move = Move(target_face, cw)
+                    if solve_start_time is None and not edit_mode:
+                        solve_start_time = time.perf_counter()
+                        moves_made_count = 0
                     if (
                         solution_index < len(solution_moves)
                         and chosen_move == solution_moves[solution_index]
@@ -762,6 +919,7 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                     state = history.apply(active_move)
                 else:
                     state = apply_move(state, active_move)
+                moves_made_count += 1
                 active_move = None
                 active_record = False
                 move_progress = 0.0
@@ -771,22 +929,33 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
                 if is_solved(state):
                     if auto_play:
                         auto_play = False
-                    if solve_start_time is not None:
+                    qualifies_for_win = (
+                        solve_start_time is not None
+                        and (
+                            last_scramble_len > 0
+                            or len(solution_moves) > 0
+                            or moves_made_count >= 2
+                        )
+                    )
+                    if qualifies_for_win and solve_start_time is not None:
                         elapsed = time.perf_counter() - solve_start_time
                         solve_start_time = None
-                        rec = record_solve_score(
+                        win_summary = build_win_summary(
                             elapsed,
-                            source="pygame",
+                            moves_used=moves_made_count,
                             scramble_length=last_scramble_len,
                             solution_length=len(solution_moves) or None,
                             scramble=last_scramble_text if last_scramble_text != "-" else "",
                         )
+                        confetti = create_confetti(width, height)
                         last_score_text = (
-                            f"{rec.score} pts ({rec.tier}, {rec.elapsed_seconds:.2f}s)"
+                            f"{win_summary.score} pts ({win_summary.tier}, {win_summary.elapsed_seconds:.2f}s)"
                         )
-                        status_text = f"Solved! Score: {rec.score} pts ({rec.tier})"
-                    elif status_text.startswith("Playing"):
-                        status_text = "Solved!"
+                        status_text = f"Solved! Score: {win_summary.score} pts ({win_summary.tier})"
+                    else:
+                        solve_start_time = None
+                        if status_text.startswith("Playing"):
+                            status_text = "Solved!"
         elif move_queue:
             active_move, active_record = move_queue.pop(0)
             move_progress = 0.0
@@ -965,6 +1134,68 @@ def run_visualizer(initial_algorithm: str = "bibfs") -> int:
             small_font.render(status_text[:50], True, ACCENT_RGB),
             (635, height - 48),
         )
+
+        # Celebration Win Overlay Window
+        if win_summary is not None:
+            screen.blit(dim_overlay, (0, 0))
+            for particle in confetti:
+                pygame.draw.rect(
+                    screen,
+                    particle.colour,
+                    pygame.Rect(
+                        int(particle.x), int(particle.y), particle.size, particle.size
+                    ),
+                )
+
+            border_col = (255, 213, 0) if win_summary.is_new_best else OK_RGB
+            pygame.draw.rect(screen, PANEL_RGB, win_card_rect, border_radius=14)
+            pygame.draw.rect(screen, border_col, win_card_rect, width=3, border_radius=14)
+
+            cx = win_card_rect.centerx
+            top_y = win_card_rect.top + 26
+            congrats_surf = win_title_font.render("CONGRATULATIONS!", True, border_col)
+            screen.blit(congrats_surf, congrats_surf.get_rect(center=(cx, top_y + 12)))
+
+            sub_text = (
+                "NEW PERSONAL BEST! Cube Solved!"
+                if win_summary.is_new_best
+                else "Cube Solved!"
+            )
+            sub_surf = body_font.render(sub_text, True, TEXT_RGB)
+            screen.blit(sub_surf, sub_surf.get_rect(center=(cx, top_y + 46)))
+
+            score_box = pygame.Rect(win_card_rect.left + 32, top_y + 68, win_card_w - 64, 72)
+            pygame.draw.rect(screen, (16, 22, 30), score_box, border_radius=10)
+            pygame.draw.rect(screen, border_col, score_box, width=1, border_radius=10)
+
+            score_surf = win_score_font.render(
+                f"SCORE: {win_summary.score:,} pts", True, border_col
+            )
+            screen.blit(score_surf, score_surf.get_rect(center=(cx, score_box.top + 26)))
+            tier_surf = small_font.render(
+                f"Rank Tier: {win_summary.tier}", True, ACCENT_RGB
+            )
+            screen.blit(tier_surf, tier_surf.get_rect(center=(cx, score_box.top + 54)))
+
+            stats_lines = [
+                f"Solve Time:    {win_summary.elapsed_seconds:.2f} s",
+                f"Moves Used:    {win_summary.moves_used} QTM",
+                f"Personal Best: {win_summary.best_score:,} pts ({win_summary.best_time_seconds:.2f} s)",
+                f"Total Solves:  {win_summary.total_solves}",
+            ]
+            stat_y = score_box.bottom + 18
+            for line in stats_lines:
+                s_surf = body_font.render(line, True, TEXT_RGB)
+                screen.blit(s_surf, (win_card_rect.left + 48, stat_y))
+                stat_y += 24
+
+            pygame.draw.rect(screen, OK_RGB, play_again_rect, border_radius=8)
+            pa_surf = small_font.render("Play Again (Space)", True, (10, 14, 20))
+            screen.blit(pa_surf, pa_surf.get_rect(center=play_again_rect.center))
+
+            pygame.draw.rect(screen, (48, 54, 61), close_win_rect, border_radius=8)
+            cw_surf = small_font.render("Inspect Cube (Esc)", True, TEXT_RGB)
+            screen.blit(cw_surf, cw_surf.get_rect(center=close_win_rect.center))
 
         pygame.display.flip()
 

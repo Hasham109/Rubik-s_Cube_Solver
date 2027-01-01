@@ -68,5 +68,75 @@
     "solution_length": 6,
     "scramble": "L' D' R' F R U",
     "recorded_at": "2026-12-30T14:41:15+00:00"
+  },
+  {
+    "elapsed_seconds": 25.067,
+    "score": 2852,
+    "tier": "Learner",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 6,
+    "scramble": "B L' R U R B'",
+    "recorded_at": "2026-12-30T14:44:47+00:00"
+  },
+  {
+    "elapsed_seconds": 23.113,
+    "score": 3020,
+    "tier": "Skilled",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 4,
+    "scramble": "U' L D' R L' B",
+    "recorded_at": "2026-12-30T14:45:43+00:00"
+  },
+  {
+    "elapsed_seconds": 121.141,
+    "score": 763,
+    "tier": "Steady",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 5,
+    "scramble": "R F' L B' F B",
+    "recorded_at": "2026-12-30T14:49:49+00:00"
+  },
+  {
+    "elapsed_seconds": 13.524,
+    "score": 4251,
+    "tier": "Skilled",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 6,
+    "scramble": "B' D' B U' B U'",
+    "recorded_at": "2026-12-30T14:52:49+00:00"
+  },
+  {
+    "elapsed_seconds": 11.496,
+    "score": 4652,
+    "tier": "Speedcuber",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 4,
+    "scramble": "R F B' U L' B",
+    "recorded_at": "2026-12-30T14:56:38+00:00"
+  },
+  {
+    "elapsed_seconds": 39.621,
+    "score": 2015,
+    "tier": "Learner",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 4,
+    "scramble": "U D' U' D' R' U'",
+    "recorded_at": "2027-01-01T09:43:27+00:00"
+  },
+  {
+    "elapsed_seconds": 14.011,
+    "score": 4165,
+    "tier": "Skilled",
+    "source": "pygame",
+    "scramble_length": 6,
+    "solution_length": 6,
+    "scramble": "F' L' F' D L U'",
+    "recorded_at": "2027-01-01T09:44:17+00:00"
   }
 ]
